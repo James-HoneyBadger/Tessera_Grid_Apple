@@ -22,6 +22,21 @@ pub struct Session {
     engine: Box<dyn Automaton>,
 }
 
+fn load_pattern(engine: &mut dyn Automaton, name: &str) {
+    engine.load_pattern(name);
+    if name == "Rainbow Mix" {
+        // The upstream rings are solid. Keep their colors, but leave room
+        // for B3/S23 births. A fixed seed makes replaying the preset repeatable.
+        use rand::{RngExt, SeedableRng};
+        let mut rng = rand::rngs::StdRng::seed_from_u64(1981);
+        for cell in engine.get_grid_mut().cells_mut() {
+            if rng.random::<f32>() >= 0.35 {
+                *cell = 0;
+            }
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn tg_create(mode: usize, width: usize, height: usize) -> *mut Session {
     if !(1..=512).contains(&width) || !(1..=512).contains(&height) {
@@ -30,7 +45,7 @@ pub extern "C" fn tg_create(mode: usize, width: usize, height: usize) -> *mut Se
     let Some(mode) = Mode::ALL.get(mode) else { return std::ptr::null_mut() };
     let mut engine = mode.build(width, height);
     if let Some(pattern) = engine.available_patterns().first() {
-        engine.load_pattern(pattern);
+        load_pattern(engine.as_mut(), pattern);
     }
     Box::into_raw(Box::new(Session { engine }))
 }
@@ -92,7 +107,7 @@ pub unsafe extern "C" fn tg_pattern_name(session: *const Session, index: usize, 
 pub unsafe extern "C" fn tg_pattern(session: *mut Session, index: usize) {
     if let Some(s) = session.as_mut() {
         if let Some(name) = s.engine.available_patterns().get(index) {
-            s.engine.load_pattern(name);
+            load_pattern(s.engine.as_mut(), name);
         }
     }
 }
@@ -140,6 +155,40 @@ mod bridge_tests {
             }
         }
     }
+    #[test]
+    fn rainbow_mix_survives_run_and_reload() {
+        let index = Mode::ALL.iter().position(|m| matches!(m, Mode::Rainbow)).unwrap();
+        let p = tg_create(index, 36, 36);
+        unsafe {
+            let snapshot = || {
+                let mut cells = vec![0; 36 * 36];
+                tg_copy(p, cells.as_mut_ptr(), cells.len());
+                cells
+            };
+            let initial = snapshot();
+            assert!((1..=6).all(|color| initial.contains(&color)));
+            for pass in 0..2 {
+                if pass == 1 {
+                    tg_pattern(p, 0);
+                    assert_eq!(snapshot(), initial);
+                }
+                let mut prev = initial.clone();
+                for step in 1..=300 {
+                    tg_advance(p);
+                    let next = snapshot();
+                    let live = next.iter().filter(|&&c| c != 0).count();
+                    assert!(live > 0, "Rainbow Mix empty at step {step}");
+                    assert!(next != prev, "Rainbow Mix frozen at step {step}");
+                    if matches!(step, 1 | 50 | 150 | 300) {
+                        println!("generation {step}: {live} live");
+                    }
+                    prev = next;
+                }
+            }
+            tg_destroy(p);
+        }
+    }
+
     #[test]
     fn patterns_and_rule_controls() {
         unsafe {
