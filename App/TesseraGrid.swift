@@ -98,6 +98,7 @@ private struct GridScreen: View {
     @State private var rule = "B3/S23"
     @State private var wolfram = 110
     @State private var ruleError = false
+    @State private var showPrivacy = false
     @Environment(\.scenePhase) private var phase
     private let n = Simulation.side
     private func select(_ model: Model) {
@@ -188,8 +189,23 @@ private struct GridScreen: View {
                     VStack(spacing: 3) {
                         Text("By James Temple").font(.footnote.weight(.semibold))
                         Text("Open source • MIT License").font(.caption2)
+                        Button("Privacy Policy") { showPrivacy = true }.font(.footnote).padding(.vertical, 8)
                     }.foregroundStyle(.secondary).multilineTextAlignment(.center).accessibilityElement(children: .combine)
                 }.padding().frame(maxWidth: 550).frame(maxWidth: .infinity)
+            }
+        }.sheet(isPresented: $showPrivacy) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("TesseraGrid Lab").font(.title.bold())
+                        Text("Effective December 13, 2026").font(.caption)
+                        Text("Simulations run locally on your device. This application does not collect, transmit, sell or share personal information. It has no analytics, telemetry, advertising, tracking SDKs, accounts or cloud synchronization. No internet connection is required.")
+                        Text("Apple may independently process App Store transactions and device diagnostics under its own privacy policies and settings.")
+                        Link("Privacy policy on GitHub", destination: URL(string: "https://github.com/James-HoneyBadger/Tessera_Grid_iPhone/blob/main/PRIVACY.md")!)
+                        Link("Contact the developer", destination: URL(string: "https://github.com/James-HoneyBadger/Tessera_Grid_iPhone/issues")!)
+                    }.padding().frame(maxWidth: 550, alignment: .leading)
+                }.navigationTitle("Privacy Policy")
+                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showPrivacy = false } } }
             }
         }.task(id: running) {
             while running && !Task.isCancelled {
