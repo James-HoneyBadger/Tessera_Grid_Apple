@@ -86,18 +86,37 @@ private final class Simulation: ObservableObject {
     func elementaryRule(_ rule: UInt8) { _ = tgElementaryRule(handle, rule) }
 }
 
+private func ruleMasks(_ rule: String) -> (UInt16, UInt16)? {
+    let parts = rule.uppercased().split(separator: "/", omittingEmptySubsequences: false)
+    guard parts.count == 2, parts[0].first == "B", parts[1].first == "S" else { return nil }
+    func mask(_ digits: Substring) -> UInt16? {
+        var result: UInt16 = 0
+        for digit in digits {
+            guard digit.isASCII, let n = digit.wholeNumberValue, (0...8).contains(n) else { return nil }
+            result |= 1 << n
+        }
+        return result
+    }
+    guard let b = mask(parts[0].dropFirst()), let s = mask(parts[1].dropFirst()) else { return nil }
+    return (b, s)
+}
+
 @main struct TesseraGridApp: App { var body: some Scene { WindowGroup { GridScreen() } } }
 
 private struct GridScreen: View {
     @StateObject private var sim = Simulation()
     @State private var running = false
-    @State private var speed = 0.15
+    @State private var speed = 0.68
+    private var interval: Double { 0.83 - speed }
     @State private var lastCell: Int? = nil
     @State private var strokeState: UInt8 = 1
     @State private var brush: UInt8 = 1
     @State private var rule = "B3/S23"
     @State private var wolfram = 110
     @State private var ruleError = false
+    private enum Selection { case models, patterns, brush }
+    @State private var selection: Selection?
+    @State private var resumeAfterPicker = false
     @State private var showPrivacy = false
     @Environment(\.scenePhase) private var phase
     private let n = Simulation.side
@@ -117,82 +136,151 @@ private struct GridScreen: View {
         running = sim.canEvolve
     }
     private func applyRule() {
-        let parts = rule.uppercased().split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.count == 2, parts[0].first == "B", parts[1].first == "S" else { ruleError = true; return }
-        func mask(_ digits: Substring) -> UInt16? {
-            var result: UInt16 = 0
-            for digit in digits {
-                guard let n = digit.wholeNumberValue, (0...8).contains(n) else { return nil }
-                result |= 1 << n
-            }
-            return result
-        }
-        guard let b = mask(parts[0].dropFirst()), let s = mask(parts[1].dropFirst()) else { ruleError = true; return }
-        running = false; ruleError = false; sim.customRules(b, s)
+        guard let (b, s) = ruleMasks(rule) else { ruleError = true; return }
+        running = false
+        ruleError = false
+        sim.customRules(b, s)
     }
-    var body: some View {
+    private var grid: some View {
         GeometryReader { outer in
-            ScrollView {
-                VStack(spacing: 10) {
+            VStack(spacing: 4) {
+                if outer.size.height >= 540 {
                     Text("TesseraGrid Lab").font(.largeTitle.bold())
-                    Picker("Simulation model", selection: Binding(get: { sim.model }, set: select)) {
-                        ForEach(Model.allCases) { model in Text(model.name).tag(model) }
-                    }.pickerStyle(.menu).font(.headline)
-                    Text(sim.model.rule).font(.caption).foregroundStyle(.secondary)
-                    if sim.model == .custom {
-                        HStack {
-                            TextField("B3/S23", text: $rule).textFieldStyle(.roundedBorder).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                            Button("Apply", action: applyRule).buttonStyle(.bordered)
-                        }
-                        if ruleError { Text("Use B/S notation with digits 0–8.").font(.caption).foregroundStyle(.red) }
-                    }
-                    if sim.model == .elementary {
-                        Stepper("Rule \(wolfram)", value: $wolfram, in: 0...255).onChange(of: wolfram) { _, value in running = false; sim.elementaryRule(UInt8(value)); sim.seed() }
-                    }
-                    GeometryReader { geo in
-                        Canvas { ctx, size in
-                            let w = size.width / CGFloat(n), h = size.height / CGFloat(n)
-                            for y in 0..<n { for x in 0..<n {
-                                let i = y*n+x
-                                let rect = CGRect(x: CGFloat(x)*w, y: CGFloat(y)*h, width: max(0,w-0.6), height: max(0,h-0.6))
-                                ctx.fill(Path(rect), with: .color(sim.marker == i ? .red : sim.model.color(sim.cells[i])))
-                            }}
-                        }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                            guard geo.size.width > 0, geo.size.height > 0, v.location.x >= 0, v.location.y >= 0, v.location.x < geo.size.width, v.location.y < geo.size.height else { return }
-                            let x = min(n-1, Int(v.location.x / geo.size.width * CGFloat(n))), y = min(n-1, Int(v.location.y / geo.size.height * CGFloat(n)))
-                            let i = y*n+x
-                            if lastCell == nil { running = false; strokeState = sim.cells[i] == brush ? 0 : brush }
-                            if lastCell != i { sim.paint(i, strokeState); lastCell = i }
-                        }.onEnded { _ in lastCell = nil })
-                    }.aspectRatio(1, contentMode: .fit).frame(maxWidth: min(max(1, outer.size.width - 32), 500))
-                    Text("Generation: \(sim.generation)  •  Population: \(sim.population)").font(.subheadline).monospacedDigit()
-                    HStack {
-                        Button(running ? "Pause" : "Run", action: run)
-                        Button("Step") { running = false; if !sim.canEvolve { sim.seed() }; step() }
-                        Button("Clear") { running = false; sim.clear() }
-                    }.buttonStyle(.borderedProminent)
-                    HStack {
-                        Menu("Patterns") {
-                            ForEach(Array(sim.patterns.enumerated()), id: \.offset) { i, name in
-                                Button(name) { running = false; sim.seed(i) }
+                }
+                Button { openSelection(.models) } label: {
+                    Label("Model: \(sim.model.name)", systemImage: "chevron.up.chevron.down")
+                        .font(.headline).frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("chooseModel")
+                ScrollView {
+                    VStack(spacing: 10) {
+                        Text(sim.model.rule).font(.caption).foregroundStyle(.secondary)
+                        if sim.model == .custom {
+                            HStack {
+                                TextField("B3/S23", text: $rule).accessibilityIdentifier("ruleInput").textFieldStyle(.roundedBorder).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                                Button("Apply", action: applyRule).buttonStyle(.bordered)
                             }
-                        }.buttonStyle(.bordered)
-                        Button("Random") { running = false; sim.random() }.buttonStyle(.bordered).disabled(sim.model == .ant)
-                        if sim.maxState > 1 {
-                            Picker("Brush", selection: $brush) {
-                                ForEach(1...Int(sim.maxState), id: \.self) { state in Text("State \(state)").tag(UInt8(state)) }
-                            }.pickerStyle(.menu)
+                            if ruleError { Text("Use B/S notation with digits 0–8.").font(.caption).foregroundStyle(.red) }
+                        }
+                        if sim.model == .elementary {
+                            Stepper("Rule \(wolfram)", value: $wolfram, in: 0...255).onChange(of: wolfram) { _, value in running = false; sim.elementaryRule(UInt8(value)); sim.seed() }
+                        }
+                        GeometryReader { geo in
+                            Canvas { ctx, size in
+                                let w = size.width / CGFloat(n), h = size.height / CGFloat(n)
+                                for y in 0..<n { for x in 0..<n {
+                                    let i = y*n+x
+                                    let rect = CGRect(x: CGFloat(x)*w, y: CGFloat(y)*h, width: max(0,w-0.6), height: max(0,h-0.6))
+                                    ctx.fill(Path(rect), with: .color(sim.marker == i ? .red : sim.model.color(sim.cells[i])))
+                                }}
+                            }.accessibilityLabel("Simulation grid").accessibilityIdentifier("grid").contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                                guard geo.size.width > 0, geo.size.height > 0, v.location.x >= 0, v.location.y >= 0, v.location.x < geo.size.width, v.location.y < geo.size.height else { return }
+                                let x = min(n-1, Int(v.location.x / geo.size.width * CGFloat(n))), y = min(n-1, Int(v.location.y / geo.size.height * CGFloat(n)))
+                                let i = y*n+x
+                                if lastCell == nil { running = false; strokeState = sim.cells[i] == brush ? 0 : brush }
+                                if lastCell != i { sim.paint(i, strokeState); lastCell = i }
+                            }.onEnded { _ in lastCell = nil })
+                        }.aspectRatio(1, contentMode: .fit).frame(maxWidth: min(max(1, outer.size.width - 32), 500))
+                        Text("Generation: \(sim.generation)  •  Population: \(sim.population)").font(.subheadline).monospacedDigit()
+                        HStack {
+                            Button(running ? "Pause" : "Run", action: run)
+                            Button("Step") { running = false; if !sim.canEvolve { sim.seed() }; step() }
+                            Button("Clear") { running = false; sim.clear() }
+                        }.buttonStyle(.borderedProminent)
+                        HStack {
+                            Button("Patterns") { openSelection(.patterns) }.buttonStyle(.bordered)
+                            Button("Random") { running = false; sim.random() }.buttonStyle(.bordered).disabled(sim.model == .ant)
+                            if sim.maxState > 1 {
+                                Button("State \(brush)") { openSelection(.brush) }
+                                    .accessibilityLabel("Brush, State \(brush)")
+                            }
+                        }
+                        Text(running ? "Simulation running" : "Tap Run to start.").font(.footnote).foregroundStyle(.secondary)
+                        HStack { Text("Speed"); Slider(value: $speed, in: 0.03...0.8).accessibilityLabel("Speed").accessibilityValue("\(Int((interval * 1000).rounded())) milliseconds per step") }
+                        VStack(spacing: 3) {
+                            Text("By James Temple").font(.footnote.weight(.semibold))
+                            Text("Open source • MIT License").font(.caption2)
+                            Button("Privacy Policy") { running = false; showPrivacy = true }.font(.footnote).padding(.vertical, 8)
+                        }.foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }.padding().frame(maxWidth: 550).frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+
+    private func openSelection(_ next: Selection) {
+        resumeAfterPicker = running
+        running = false
+        selection = next
+    }
+
+    private func closeSelection() {
+        selection = nil
+        if resumeAfterPicker && phase == .active { running = true }
+        resumeAfterPicker = false
+    }
+
+    private func choices(_ kind: Selection) -> some View {
+        NavigationStack {
+            List {
+                switch kind {
+                case .models:
+                    ForEach(Model.allCases) { model in
+                        Button {
+                            if model != sim.model {
+                                resumeAfterPicker = false
+                                select(model)
+                            }
+                            closeSelection()
+                        } label: {
+                            HStack {
+                                Text(model.name)
+                                Spacer()
+                                if model == sim.model { Image(systemName: "checkmark") }
+                            }
+                        }
+                        .accessibilityIdentifier("model-\(model.rawValue)")
+                        .accessibilityAddTraits(model == sim.model ? .isSelected : [])
+                    }
+                case .patterns:
+                    ForEach(Array(sim.patterns.enumerated()), id: \.offset) { i, name in
+                        Button(name) {
+                            resumeAfterPicker = false
+                            sim.seed(i)
+                            closeSelection()
                         }
                     }
-                    Text(running ? "Simulation running" : "Tap Run to start.").font(.footnote).foregroundStyle(.secondary)
-                    HStack { Text("Speed"); Slider(value: $speed, in: 0.03...0.8).accessibilityLabel("Step interval") }
-                    VStack(spacing: 3) {
-                        Text("By James Temple").font(.footnote.weight(.semibold))
-                        Text("Open source • MIT License").font(.caption2)
-                        Button("Privacy Policy") { showPrivacy = true }.font(.footnote).padding(.vertical, 8)
-                    }.foregroundStyle(.secondary).multilineTextAlignment(.center).accessibilityElement(children: .combine)
-                }.padding().frame(maxWidth: 550).frame(maxWidth: .infinity)
+                case .brush:
+                    ForEach(1...Int(sim.maxState), id: \.self) { state in
+                        Button {
+                            brush = UInt8(state)
+                            closeSelection()
+                        } label: {
+                            HStack {
+                                Circle().fill(sim.model.color(UInt8(state))).frame(width: 20, height: 20)
+                                Text("State \(state)")
+                                Spacer()
+                                if state == Int(brush) { Image(systemName: "checkmark") }
+                            }
+                        }
+                        .accessibilityIdentifier("brush-\(state)")
+                    }
+                }
             }
+            .navigationTitle(kind == .models ? "Simulation model" : kind == .patterns ? "Patterns" : "Brush")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { closeSelection() }
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let selection { choices(selection) } else { grid }
         }.sheet(isPresented: $showPrivacy) {
             NavigationStack {
                 ScrollView {
@@ -209,9 +297,9 @@ private struct GridScreen: View {
             }
         }.task(id: running) {
             while running && !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(speed))
+                try? await Task.sleep(for: .seconds(interval))
                 if running && !Task.isCancelled { step() }
             }
-        }.onChange(of: phase) { _, p in if p != .active { running = false } }
+        }.onChange(of: phase) { _, p in if p != .active { running = false; resumeAfterPicker = false } }
     }
 }

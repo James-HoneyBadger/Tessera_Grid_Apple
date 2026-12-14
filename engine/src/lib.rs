@@ -6,12 +6,14 @@ pub mod core {
     pub use boundary::BoundaryMode;
     pub use grid::{Grid, NeighborBuffers, PARALLEL_CELL_THRESHOLD};
 }
-#[path = "../../upstream/tessera-grid-rs/src/patterns.rs"]
-mod patterns;
 #[path = "../../upstream/tessera-grid-rs/src/automata/mod.rs"]
 mod automata;
+#[path = "../../upstream/tessera-grid-rs/src/patterns.rs"]
+mod patterns;
 #[cfg(test)]
-mod sim { pub const MAX_GRID_SIDE: usize = 4096; }
+mod sim {
+    pub const MAX_GRID_SIDE: usize = 4096;
+}
 #[cfg(test)]
 #[path = "../../upstream/tessera-grid-rs/src/rle.rs"]
 mod rle;
@@ -19,52 +21,63 @@ use automata::{Automaton, Mode};
 
 /// Each Swift session owns a single engine, including its auxiliary state.
 pub struct Session {
+    mode: Mode,
     engine: Box<dyn Automaton>,
 }
 
-fn load_pattern(engine: &mut dyn Automaton, name: &str) {
-    engine.load_pattern(name);
-    if name == "Rainbow Mix" {
-        // The upstream rings are solid. Keep their colors, but leave room
-        // for B3/S23 births. A fixed seed makes replaying the preset repeatable.
-        use rand::{RngExt, SeedableRng};
-        let mut rng = rand::rngs::StdRng::seed_from_u64(1981);
-        for cell in engine.get_grid_mut().cells_mut() {
-            if rng.random::<f32>() >= 0.35 {
-                *cell = 0;
-            }
-        }
-    }
-}
+mod presets;
+use presets::load_pattern;
 
 #[no_mangle]
 pub extern "C" fn tg_create(mode: usize, width: usize, height: usize) -> *mut Session {
     if !(1..=512).contains(&width) || !(1..=512).contains(&height) {
         return std::ptr::null_mut();
     }
-    let Some(mode) = Mode::ALL.get(mode) else { return std::ptr::null_mut() };
+    let Some(mode) = Mode::ALL.get(mode) else {
+        return std::ptr::null_mut();
+    };
     let mut engine = mode.build(width, height);
     if let Some(pattern) = engine.available_patterns().first() {
         load_pattern(engine.as_mut(), pattern);
     }
-    Box::into_raw(Box::new(Session { engine }))
+    Box::into_raw(Box::new(Session {
+        mode: *mode,
+        engine,
+    }))
 }
 
+/// # Safety
+/// A non-null session must be a live handle from tg_create with exclusive access.
+/// Consumes the handle. Do not use or free it again.
 #[no_mangle]
 pub unsafe extern "C" fn tg_destroy(session: *mut Session) {
-    if !session.is_null() { drop(Box::from_raw(session)); }
+    if !session.is_null() {
+        drop(Box::from_raw(session));
+    }
 }
 
+/// # Safety
+/// A non-null session must be a live handle from tg_create with exclusive access.
 #[no_mangle]
 pub unsafe extern "C" fn tg_advance(session: *mut Session) {
-    if let Some(s) = session.as_mut() { s.engine.step(); }
+    if let Some(s) = session.as_mut() {
+        s.engine.step();
+    }
 }
 
+/// # Safety
+/// A non-null session must be a live handle from tg_create with exclusive access.
 #[no_mangle]
 pub unsafe extern "C" fn tg_reset(session: *mut Session) {
-    if let Some(s) = session.as_mut() { s.engine.reset(); }
+    if let Some(s) = session.as_mut() {
+        s.engine.set_boundary(crate::core::BoundaryMode::Wrap);
+        s.engine.reset();
+    }
 }
 
+/// # Safety
+/// A non-null session must be a live handle from tg_create with exclusive access.
+/// A non-null output must point to len writable bytes disjoint from the session.
 #[no_mangle]
 pub unsafe extern "C" fn tg_copy(session: *const Session, out: *mut u8, len: usize) {
     if let Some(s) = session.as_ref() {
@@ -75,34 +88,66 @@ pub unsafe extern "C" fn tg_copy(session: *const Session, out: *mut u8, len: usi
     }
 }
 
+/// # Safety
+/// A non-null session must be a live handle from tg_create with exclusive access.
 #[no_mangle]
 pub unsafe extern "C" fn tg_marker(session: *const Session) -> isize {
-    session.as_ref().and_then(|s| s.engine.marker()).map_or(-1, |(i, _)| i as isize)
+    session
+        .as_ref()
+        .and_then(|s| s.engine.marker())
+        .map_or(-1, |(i, _)| i as isize)
 }
 
+/// # Safety
+/// A non-null session must be a live handle from tg_create with exclusive access.
 #[no_mangle]
 pub unsafe extern "C" fn tg_paint(session: *mut Session, x: usize, y: usize, state: u8) {
-    if let Some(s) = session.as_mut() { s.engine.paint(y, x, state); }
+    if let Some(s) = session.as_mut() {
+        s.engine.paint(y, x, state);
+    }
 }
 
+/// # Safety
+/// A non-null session must be a live handle from tg_create with exclusive access.
 #[no_mangle]
 pub unsafe extern "C" fn tg_max_state(session: *const Session) -> u8 {
     session.as_ref().map_or(1, |s| s.engine.max_state())
 }
 
+/// # Safety
+/// A non-null session must be a live handle from tg_create with exclusive access.
 #[no_mangle]
 pub unsafe extern "C" fn tg_pattern_count(session: *const Session) -> usize {
-    session.as_ref().map_or(0, |s| s.engine.available_patterns().len())
+    session
+        .as_ref()
+        .map_or(0, |s| s.engine.available_patterns().len())
 }
 
+/// # Safety
+/// A non-null session must be a live handle from tg_create with exclusive access.
+/// A non-null output must point to len writable bytes disjoint from the session.
 #[no_mangle]
-pub unsafe extern "C" fn tg_pattern_name(session: *const Session, index: usize, out: *mut u8, len: usize) -> usize {
-    let Some(name) = session.as_ref().and_then(|s| s.engine.available_patterns().get(index)) else { return 0 };
-    if out.is_null() || len < name.len() { return 0; }
+pub unsafe extern "C" fn tg_pattern_name(
+    session: *const Session,
+    index: usize,
+    out: *mut u8,
+    len: usize,
+) -> usize {
+    let Some(name) = session
+        .as_ref()
+        .and_then(|s| s.engine.available_patterns().get(index))
+    else {
+        return 0;
+    };
+    if out.is_null() || len < name.len() {
+        return 0;
+    }
     std::slice::from_raw_parts_mut(out, name.len()).copy_from_slice(name.as_bytes());
     name.len()
 }
 
+/// # Safety
+/// A non-null session must be a live handle from tg_create with exclusive access.
 #[no_mangle]
 pub unsafe extern "C" fn tg_pattern(session: *mut Session, index: usize) {
     if let Some(s) = session.as_mut() {
@@ -112,21 +157,34 @@ pub unsafe extern "C" fn tg_pattern(session: *mut Session, index: usize) {
     }
 }
 
+/// # Safety
+/// A non-null session must be a live handle from tg_create with exclusive access.
 #[no_mangle]
 pub unsafe extern "C" fn tg_random(session: *mut Session, seed: u64) {
-    if let Some(s) = session.as_mut() { s.engine.randomize(seed); }
+    if let Some(s) = session.as_mut() {
+        s.engine.set_boundary(crate::core::BoundaryMode::Wrap);
+        s.engine.randomize(seed);
+    }
 }
 
+/// # Safety
+/// A non-null session must be a live handle from tg_create with exclusive access.
 #[no_mangle]
 pub unsafe extern "C" fn tg_rules(session: *mut Session, birth: u16, survival: u16) -> bool {
     let b: Vec<u8> = (0..=8).filter(|&n| birth & (1 << n) != 0).collect();
     let a: Vec<u8> = (0..=8).filter(|&n| survival & (1 << n) != 0).collect();
-    session.as_mut().is_some_and(|s| s.engine.set_rules(&b, &a))
+    session.as_mut().is_some_and(|s| {
+        s.mode == Mode::Custom && (birth | survival) <= 511 && s.engine.set_rules(&b, &a)
+    })
 }
 
+/// # Safety
+/// A non-null session must be a live handle from tg_create with exclusive access.
 #[no_mangle]
 pub unsafe extern "C" fn tg_elementary_rule(session: *mut Session, rule: u8) -> bool {
-    session.as_mut().is_some_and(|s| s.engine.set_rules(&[rule], &[]))
+    session
+        .as_mut()
+        .is_some_and(|s| s.mode == Mode::Elementary1D && s.engine.set_rules(&[rule], &[]))
 }
 
 #[cfg(test)]
@@ -147,7 +205,10 @@ mod bridge_tests {
                     reference.step();
                     tg_copy(p, cells.as_mut_ptr(), cells.len());
                     assert_eq!(cells, reference.get_grid().cells(), "{}", mode.name());
-                    assert_eq!(tg_marker(p), reference.marker().map_or(-1, |(i, _)| i as isize));
+                    assert_eq!(
+                        tg_marker(p),
+                        reference.marker().map_or(-1, |(i, _)| i as isize)
+                    );
                 }
                 tg_reset(p);
                 assert_eq!((*p).engine.state_cells(), vec![0; 1296]);
@@ -157,7 +218,10 @@ mod bridge_tests {
     }
     #[test]
     fn rainbow_mix_survives_run_and_reload() {
-        let index = Mode::ALL.iter().position(|m| matches!(m, Mode::Rainbow)).unwrap();
+        let index = Mode::ALL
+            .iter()
+            .position(|m| matches!(m, Mode::Rainbow))
+            .unwrap();
         let p = tg_create(index, 36, 36);
         unsafe {
             let snapshot = || {
@@ -218,3 +282,6 @@ mod bridge_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod audit;
