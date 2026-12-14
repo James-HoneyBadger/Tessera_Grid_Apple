@@ -9,12 +9,14 @@
 /* Begin PBXBuildFile section */
 		A00000000000000000000008 /* App/TesseraGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000006 /* App/TesseraGrid.swift */; };
 A00000000000000000000013 = {isa = PBXBuildFile; fileRef = A00000000000000000000014; };
+A00000000000000000000023 = {isa = PBXBuildFile; fileRef = A00000000000000000000024; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A00000000000000000000006 /* App/TesseraGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/TesseraGrid.swift; sourceTree = "<group>"; };
 		A00000000000000000000007 /* TesseraGrid.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = TesseraGrid.app; sourceTree = BUILT_PRODUCTS_DIR; };
 A00000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = App/Assets.xcassets; sourceTree = "<group>"; };
+A00000000000000000000024 = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -23,6 +25,7 @@ A00000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = folder.a
 			children = (
 				A00000000000000000000006 /* App/TesseraGrid.swift */,
 A00000000000000000000014,
+A00000000000000000000024,
 				A00000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -79,7 +82,7 @@ A00000000000000000000015,
 		};
 /* End PBXProject section */
 
-A00000000000000000000015 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000013,); runOnlyForDeploymentPostprocessing = 0; };
+A00000000000000000000015 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000013, A00000000000000000000023,); runOnlyForDeploymentPostprocessing = 0; };
 /* Begin PBXSourcesBuildPhase section */
 		A00000000000000000000009 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -122,6 +125,38 @@ ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 			};
 			name = Debug;
 		};
+		A00000000000000000000021 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+			};
+			name = Release;
+		};
+		A00000000000000000000022 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = U5R4K53S93;
+				INFOPLIST_FILE = App/Info.plist;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(SRCROOT)/engine/target/$(RUST_TARGET)/release/libtessera_ios_engine.a",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.jamestemple.tesseragrid;
+				PRODUCT_NAME = TesseraGrid;
+				"RUST_TARGET[sdk=iphoneos*]" = "aarch64-apple-ios";
+				"RUST_TARGET[sdk=iphonesimulator*]" = "aarch64-apple-ios-sim";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -129,6 +164,7 @@ ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A00000000000000000000011 /* Debug */,
+				A00000000000000000000021 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -137,6 +173,7 @@ ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A00000000000000000000012 /* Debug */,
+				A00000000000000000000022 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

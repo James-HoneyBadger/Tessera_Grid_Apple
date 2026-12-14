@@ -1,4 +1,4 @@
-# TesseraGrid for iOS
+# TesseraGrid Lab for iOS
 
 A native SwiftUI cellular automata application by James Temple, using the MIT-licensed Rust engine from the separate [Honey Badger Universe LLC TesseraGrid project](https://github.com/HoneyBadgerUniverseLLC/TesseraGrid).
 
@@ -27,4 +27,6 @@ Select your own Apple development team for physical device builds. No signing ke
 
 MIT license; see LICENSE and UPSTREAM.md. The iOS edition is a personal project maintained by James Temple, distinct from the LLC's upstream repository. See [Privacy](PRIVACY.md).
 
-App Store distribution is planned; no release or availability is claimed yet.
+## Distribution
+
+Build the full application for free using the instructions above, or purchase the planned $4.99 US App Store edition once approved by Apple. Both editions have the same functionality and privacy; no subscriptions or paid feature locks. Free personal-team signing may require periodic renewal. App Store availability and price are not yet confirmed.

@@ -133,7 +133,7 @@ private struct GridScreen: View {
         GeometryReader { outer in
             ScrollView {
                 VStack(spacing: 10) {
-                    Text("TesseraGrid").font(.largeTitle.bold())
+                    Text("TesseraGrid Lab").font(.largeTitle.bold())
                     Picker("Simulation model", selection: Binding(get: { sim.model }, set: select)) {
                         ForEach(Model.allCases) { model in Text(model.name).tag(model) }
                     }.pickerStyle(.menu).font(.headline)
