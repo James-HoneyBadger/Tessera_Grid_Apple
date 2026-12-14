@@ -112,7 +112,7 @@ ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 					"$(inherited)",
 					"$(SRCROOT)/engine/target/$(RUST_TARGET)/release/libtessera_ios_engine.a",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.honeybadgeruniverse.tesseragrid;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jamestemple.tesseragrid;
 				PRODUCT_NAME = TesseraGrid;
 				"RUST_TARGET[sdk=iphoneos*]" = "aarch64-apple-ios";
 				"RUST_TARGET[sdk=iphonesimulator*]" = "aarch64-apple-ios-sim";
