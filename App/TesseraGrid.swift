@@ -1,0 +1,201 @@
+import SwiftUI
+
+@_silgen_name("tg_create") private func tgCreate(_ mode: Int, _ width: Int, _ height: Int) -> OpaquePointer?
+@_silgen_name("tg_destroy") private func tgDestroy(_ session: OpaquePointer)
+@_silgen_name("tg_advance") private func tgAdvance(_ session: OpaquePointer)
+@_silgen_name("tg_reset") private func tgReset(_ session: OpaquePointer)
+@_silgen_name("tg_copy") private func tgCopy(_ session: OpaquePointer, _ out: UnsafeMutablePointer<UInt8>, _ count: Int)
+@_silgen_name("tg_marker") private func tgMarker(_ session: OpaquePointer) -> Int
+@_silgen_name("tg_paint") private func tgPaint(_ session: OpaquePointer, _ x: Int, _ y: Int, _ state: UInt8)
+@_silgen_name("tg_max_state") private func tgMaxState(_ session: OpaquePointer) -> UInt8
+@_silgen_name("tg_pattern_count") private func tgPatternCount(_ session: OpaquePointer) -> Int
+@_silgen_name("tg_pattern_name") private func tgPatternName(_ session: OpaquePointer, _ index: Int, _ out: UnsafeMutablePointer<UInt8>, _ count: Int) -> Int
+@_silgen_name("tg_pattern") private func tgPattern(_ session: OpaquePointer, _ index: Int)
+@_silgen_name("tg_random") private func tgRandom(_ session: OpaquePointer, _ seed: UInt64)
+@_silgen_name("tg_rules") private func tgRules(_ session: OpaquePointer, _ birth: UInt16, _ survival: UInt16) -> Bool
+@_silgen_name("tg_elementary_rule") private func tgElementaryRule(_ session: OpaquePointer, _ rule: UInt8) -> Bool
+
+private enum Model: Int, CaseIterable, Identifiable {
+    case conway, highLife, hexagonal, elementary, immigration, rainbow, ant, wireworld, brain, generations, custom
+    var id: Int { rawValue }
+    var name: String {
+        ["Conway’s Game of Life", "High Life", "Hexagonal Life", "Elementary 1D", "Immigration Game", "Rainbow Game", "Langton’s Ant", "Wireworld", "Brian’s Brain", "Generations", "Custom Rules"][rawValue]
+    }
+    var rule: String {
+        ["B3/S23", "B36/S23", "B2/S34 · hex neighbors", "Space-time diagram", "Three-color Life", "Six-color Life", "Moving ant", "Heads, tails, conductors", "Firing and refractory", "Fading decay states", "Editable B/S rule"][rawValue]
+    }
+    func color(_ state: UInt8) -> Color {
+        if state == 0 { return .gray.opacity(0.16) }
+        switch self {
+        case .wireworld: return state == 1 ? .blue : state == 2 ? .red : .orange
+        case .brain: return state == 1 ? .cyan : .purple
+        case .immigration, .rainbow:
+            return [.green, .blue, .orange, .purple, .pink, .cyan][Int(state - 1) % 6]
+        case .generations: return .green.opacity(max(0.22, 1.0 - Double(state - 1) * 0.12))
+        default: return .green
+        }
+    }
+}
+
+private final class Simulation: ObservableObject {
+    static let side = 36
+    @Published private(set) var model: Model = .conway
+    @Published private(set) var cells = [UInt8](repeating: 0, count: side * side)
+    @Published private(set) var marker = -1
+    @Published private(set) var generation = 0
+    @Published private(set) var patterns: [String] = []
+    @Published private(set) var maxState: UInt8 = 1
+    private var handle: OpaquePointer
+    init() {
+        guard let h = tgCreate(0, Self.side, Self.side) else { fatalError("Unable to allocate simulation") }
+        handle = h
+        refreshModel()
+    }
+    deinit { tgDestroy(handle) }
+    private func refreshModel() {
+        maxState = tgMaxState(handle)
+        patterns = (0..<tgPatternCount(handle)).map { index in
+            var bytes = [UInt8](repeating: 0, count: 128)
+            let n = bytes.withUnsafeMutableBufferPointer { tgPatternName(handle, index, $0.baseAddress!, $0.count) }
+            return String(decoding: bytes.prefix(n), as: UTF8.self)
+        }
+        refresh()
+    }
+    private func refresh() {
+        var next = [UInt8](repeating: 0, count: Self.side * Self.side)
+        next.withUnsafeMutableBufferPointer { tgCopy(handle, $0.baseAddress!, $0.count) }
+        cells = next
+        marker = tgMarker(handle)
+    }
+    func select(_ next: Model) {
+        guard next != model, let replacement = tgCreate(next.rawValue, Self.side, Self.side) else { return }
+        tgDestroy(handle)
+        handle = replacement
+        model = next
+        generation = 0
+        refreshModel()
+    }
+    func step() { tgAdvance(handle); generation += 1; refresh() }
+    func clear() { tgReset(handle); generation = 0; refresh() }
+    func seed(_ index: Int = 0) { tgPattern(handle, index); generation = 0; refresh() }
+    func random() { tgRandom(handle, UInt64.random(in: UInt64.min...UInt64.max)); generation = 0; refresh() }
+    func paint(_ index: Int, _ state: UInt8) { tgPaint(handle, index % Self.side, index / Self.side, state); refresh() }
+    var population: Int { cells.filter { $0 != 0 }.count }
+    var canEvolve: Bool { population > 0 || model == .ant || model == .custom || model == .elementary }
+    func customRules(_ birth: UInt16, _ survival: UInt16) { _ = tgRules(handle, birth, survival) }
+    func elementaryRule(_ rule: UInt8) { _ = tgElementaryRule(handle, rule) }
+}
+
+@main struct TesseraGridApp: App { var body: some Scene { WindowGroup { GridScreen() } } }
+
+private struct GridScreen: View {
+    @StateObject private var sim = Simulation()
+    @State private var running = false
+    @State private var speed = 0.15
+    @State private var lastCell: Int? = nil
+    @State private var strokeState: UInt8 = 1
+    @State private var brush: UInt8 = 1
+    @State private var rule = "B3/S23"
+    @State private var wolfram = 110
+    @State private var ruleError = false
+    @Environment(\.scenePhase) private var phase
+    private let n = Simulation.side
+    private func select(_ model: Model) {
+        guard model != sim.model else { return }
+        running = false; lastCell = nil; brush = 1; rule = "B3/S23"; wolfram = 110; ruleError = false
+        sim.select(model)
+    }
+    private func step() {
+        sim.step()
+        if !sim.canEvolve { running = false }
+    }
+    private func run() {
+        if running { running = false; return }
+        if !sim.canEvolve { sim.seed() }
+        step()
+        running = sim.canEvolve
+    }
+    private func applyRule() {
+        let parts = rule.uppercased().split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0].first == "B", parts[1].first == "S" else { ruleError = true; return }
+        func mask(_ digits: Substring) -> UInt16? {
+            var result: UInt16 = 0
+            for digit in digits {
+                guard let n = digit.wholeNumberValue, (0...8).contains(n) else { return nil }
+                result |= 1 << n
+            }
+            return result
+        }
+        guard let b = mask(parts[0].dropFirst()), let s = mask(parts[1].dropFirst()) else { ruleError = true; return }
+        running = false; ruleError = false; sim.customRules(b, s)
+    }
+    var body: some View {
+        GeometryReader { outer in
+            ScrollView {
+                VStack(spacing: 10) {
+                    Text("TesseraGrid").font(.largeTitle.bold())
+                    Picker("Simulation model", selection: Binding(get: { sim.model }, set: select)) {
+                        ForEach(Model.allCases) { model in Text(model.name).tag(model) }
+                    }.pickerStyle(.menu).font(.headline)
+                    Text(sim.model.rule).font(.caption).foregroundStyle(.secondary)
+                    if sim.model == .custom {
+                        HStack {
+                            TextField("B3/S23", text: $rule).textFieldStyle(.roundedBorder).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                            Button("Apply", action: applyRule).buttonStyle(.bordered)
+                        }
+                        if ruleError { Text("Use B/S notation with digits 0–8.").font(.caption).foregroundStyle(.red) }
+                    }
+                    if sim.model == .elementary {
+                        Stepper("Rule \(wolfram)", value: $wolfram, in: 0...255).onChange(of: wolfram) { _, value in running = false; sim.elementaryRule(UInt8(value)); sim.seed() }
+                    }
+                    GeometryReader { geo in
+                        Canvas { ctx, size in
+                            let w = size.width / CGFloat(n), h = size.height / CGFloat(n)
+                            for y in 0..<n { for x in 0..<n {
+                                let i = y*n+x
+                                let rect = CGRect(x: CGFloat(x)*w, y: CGFloat(y)*h, width: max(0,w-0.6), height: max(0,h-0.6))
+                                ctx.fill(Path(rect), with: .color(sim.marker == i ? .red : sim.model.color(sim.cells[i])))
+                            }}
+                        }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                            guard geo.size.width > 0, geo.size.height > 0, v.location.x >= 0, v.location.y >= 0, v.location.x < geo.size.width, v.location.y < geo.size.height else { return }
+                            let x = min(n-1, Int(v.location.x / geo.size.width * CGFloat(n))), y = min(n-1, Int(v.location.y / geo.size.height * CGFloat(n)))
+                            let i = y*n+x
+                            if lastCell == nil { running = false; strokeState = sim.cells[i] == brush ? 0 : brush }
+                            if lastCell != i { sim.paint(i, strokeState); lastCell = i }
+                        }.onEnded { _ in lastCell = nil })
+                    }.aspectRatio(1, contentMode: .fit).frame(maxWidth: min(max(1, outer.size.width - 32), 500))
+                    Text("Generation: \(sim.generation)  •  Population: \(sim.population)").font(.subheadline).monospacedDigit()
+                    HStack {
+                        Button(running ? "Pause" : "Run", action: run)
+                        Button("Step") { running = false; if !sim.canEvolve { sim.seed() }; step() }
+                        Button("Clear") { running = false; sim.clear() }
+                    }.buttonStyle(.borderedProminent)
+                    HStack {
+                        Menu("Patterns") {
+                            ForEach(Array(sim.patterns.enumerated()), id: \.offset) { i, name in
+                                Button(name) { running = false; sim.seed(i) }
+                            }
+                        }.buttonStyle(.bordered)
+                        Button("Random") { running = false; sim.random() }.buttonStyle(.bordered).disabled(sim.model == .ant)
+                        if sim.maxState > 1 {
+                            Picker("Brush", selection: $brush) {
+                                ForEach(1...Int(sim.maxState), id: \.self) { state in Text("State \(state)").tag(UInt8(state)) }
+                            }.pickerStyle(.menu)
+                        }
+                    }
+                    Text(running ? "Simulation running" : "Tap Run to start.").font(.footnote).foregroundStyle(.secondary)
+                    HStack { Text("Speed"); Slider(value: $speed, in: 0.03...0.8).accessibilityLabel("Step interval") }
+                    VStack(spacing: 3) {
+                        Text("By James Temple").font(.footnote.weight(.semibold))
+                        Text("Open source • MIT License").font(.caption2)
+                    }.foregroundStyle(.secondary).multilineTextAlignment(.center).accessibilityElement(children: .combine)
+                }.padding().frame(maxWidth: 550).frame(maxWidth: .infinity)
+            }
+        }.task(id: running) {
+            while running && !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(speed))
+                if running && !Task.isCancelled { step() }
+            }
+        }.onChange(of: phase) { _, p in if p != .active { running = false } }
+    }
+}

@@ -1,0 +1,9 @@
+# TesseraGrid for iOS — Privacy Policy
+
+Effective December 13, 2026
+
+TesseraGrid for iOS, by James Temple, performs its simulations locally on your device. The application does not collect, transmit, sell or share personal information. It does not include analytics, telemetry, advertisements, tracking SDKs, accounts or cloud synchronization. An internet connection is not required to use the app.
+
+Apple may independently process App Store transactions and device diagnostics under its own privacy policies and settings. This is separate from the application.
+
+For questions, use the Issues page of the [personal iOS repository](https://github.com/James-HoneyBadger/Tessera_Grid_iPhone/issues).

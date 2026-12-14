@@ -1,0 +1,5 @@
+# Upstream provenance
+
+The Rust automata, grid, boundary, patterns and RLE modules in `upstream/` are an unmodified snapshot from [HoneyBadgerUniverseLLC/TesseraGrid](https://github.com/HoneyBadgerUniverseLLC/TesseraGrid/tree/3b2c443ecf54ad49d194970cc499014b9b10caca/tessera-grid-rs/src).
+
+The upstream project retains its original MIT copyright notice in LICENSE. The separate iOS edition is developed and maintained by James Temple. Future upstream engine updates should be reviewed and accompanied by bridge tests.

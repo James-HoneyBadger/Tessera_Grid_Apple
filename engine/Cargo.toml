@@ -1,0 +1,10 @@
+[package]
+name = "tessera-ios-engine"
+version = "0.1.0"
+edition = "2021"
+[lib]
+crate-type = ["staticlib"]
+[dependencies]
+rand = "0.10"
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
