@@ -1,4 +1,4 @@
-# TesseraGrid Lab for iOS
+# TesseraGrid Lab for Apple App Store
 
 [![Download on the App Store](docs/assets/app-store.svg)](https://apps.apple.com/us/app/tesseragrid-lab/id6846962721)
 
