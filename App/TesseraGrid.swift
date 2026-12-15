@@ -1,5 +1,16 @@
 import SwiftUI
 
+@_silgen_name("tg_save") private func tgSave(_ handle: OpaquePointer, _ buffer: UnsafeMutablePointer<UInt8>, _ size: Int) -> Int
+@_silgen_name("tg_load") private func tgLoad(_ handle: OpaquePointer, _ buffer: UnsafePointer<UInt8>, _ size: Int) -> Bool
+
+private struct Checkpoint: Codable {
+    let model, generation, wolfram: Int
+    let rule: String
+    let speed: Double
+    let bytes: Data
+}
+
+
 @_silgen_name("tg_create") private func tgCreate(_ mode: Int, _ width: Int, _ height: Int) -> OpaquePointer?
 @_silgen_name("tg_destroy") private func tgDestroy(_ session: OpaquePointer)
 @_silgen_name("tg_advance") private func tgAdvance(_ session: OpaquePointer)
@@ -75,6 +86,38 @@ private final class Simulation: ObservableObject {
         generation = 0
         refreshModel()
     }
+    var checkpointURL: URL {
+        URL.applicationSupportDirectory.appending(path: "experiment-v1-\(model.rawValue).json")
+    }
+    func save(rule: String, wolfram: Int, speed: Double) throws {
+        var bytes = [UInt8](repeating: 0, count: cells.count + 18)
+        let count = bytes.withUnsafeMutableBufferPointer { tgSave(handle, $0.baseAddress!, $0.count) }
+        guard count > 0 else { throw CocoaError(.fileWriteUnknown) }
+        let record = Checkpoint(model: model.rawValue, generation: generation, wolfram: wolfram,
+                                rule: rule, speed: speed, bytes: Data(bytes.prefix(count)))
+        try FileManager.default.createDirectory(at: checkpointURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(record).write(to: checkpointURL, options: .atomic)
+    }
+    func restore() throws -> Checkpoint {
+        let data = try Data(contentsOf: checkpointURL)
+        let c = try JSONDecoder().decode(Checkpoint.self, from: data)
+        guard c.model == model.rawValue, (0...1_000_000_000_000).contains(c.generation),
+              (0...255).contains(c.wolfram), (0.03...0.8).contains(c.speed),
+              let (birth, survival) = ruleMasks(c.rule),
+              c.bytes.count > cells.count, c.bytes.count <= cells.count + 18,
+              let next = tgCreate(c.model, Self.side, Self.side) else { throw CocoaError(.fileReadCorruptFile) }
+        let ok = c.bytes.withUnsafeBytes { tgLoad(next, $0.bindMemory(to: UInt8.self).baseAddress!, $0.count) }
+        guard ok, model != .custom || tgRules(next, birth, survival),
+              model != .elementary || tgElementaryRule(next, UInt8(c.wolfram)) else {
+            tgDestroy(next)
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        tgDestroy(handle)
+        handle = next
+        generation = c.generation
+        refresh()
+        return c
+    }
     func step() { tgAdvance(handle); generation += 1; refresh() }
     func clear() { tgReset(handle); generation = 0; refresh() }
     func seed(_ index: Int = 0) { tgPattern(handle, index); generation = 0; refresh() }
@@ -113,6 +156,31 @@ private struct GridScreen: View {
     @State private var brush: UInt8 = 1
     @State private var rule = "B3/S23"
     @State private var wolfram = 110
+    @State private var appliedRule = "B3/S23"
+    @State private var hasSave = false
+    @State private var savedGeneration: Int?
+    @State private var fileError = false
+    @State private var replaceSave = false
+    private func saveBoard() {
+        running = false
+        do {
+            try sim.save(rule: appliedRule, wolfram: wolfram, speed: speed)
+            hasSave = true
+            savedGeneration = sim.generation
+        } catch { fileError = true }
+    }
+    private func restoreBoard() {
+        running = false
+        do {
+            let c = try sim.restore()
+            speed = c.speed
+            wolfram = c.wolfram
+            appliedRule = c.rule
+            rule = c.rule
+            ruleError = false
+            savedGeneration = c.generation
+        } catch { fileError = true }
+    }
     @State private var ruleError = false
     private enum Selection { case models, patterns, brush }
     @State private var selection: Selection?
@@ -123,6 +191,8 @@ private struct GridScreen: View {
     private func select(_ model: Model) {
         guard model != sim.model else { return }
         running = false; lastCell = nil; brush = 1; rule = "B3/S23"; wolfram = 110; ruleError = false
+        appliedRule = rule
+        savedGeneration = nil
         sim.select(model)
     }
     private func step() {
@@ -139,6 +209,7 @@ private struct GridScreen: View {
         guard let (b, s) = ruleMasks(rule) else { ruleError = true; return }
         running = false
         ruleError = false
+        appliedRule = rule.uppercased()
         sim.customRules(b, s)
     }
     private var grid: some View {
@@ -164,7 +235,12 @@ private struct GridScreen: View {
                             if ruleError { Text("Use B/S notation with digits 0–8.").font(.caption).foregroundStyle(.red) }
                         }
                         if sim.model == .elementary {
-                            Stepper("Rule \(wolfram)", value: $wolfram, in: 0...255).onChange(of: wolfram) { _, value in running = false; sim.elementaryRule(UInt8(value)); sim.seed() }
+                            Stepper("Rule \(wolfram)", value: Binding(get: { wolfram }, set: { value in
+                                running = false
+                                wolfram = value
+                                sim.elementaryRule(UInt8(value))
+                                sim.seed()
+                            }), in: 0...255)
                         }
                         GeometryReader { geo in
                             Canvas { ctx, size in
@@ -198,6 +274,27 @@ private struct GridScreen: View {
                         }
                         Text(running ? "Simulation running" : "Tap Run to start.").font(.footnote).foregroundStyle(.secondary)
                         HStack { Text("Speed"); Slider(value: $speed, in: 0.03...0.8).accessibilityLabel("Speed").accessibilityValue("\(Int((interval * 1000).rounded())) milliseconds per step") }
+                        GroupBox {
+                            HStack {
+                                Button("Save") {
+                                    running = false
+                                    if hasSave { replaceSave = true }
+                                    else { saveBoard() }
+                                }
+                                .disabled(sim.model == .custom && rule.uppercased() != appliedRule)
+                                .alert("Replace saved experiment?", isPresented: $replaceSave) {
+                                    Button("Replace", role: .destructive, action: saveBoard)
+                                    Button("Cancel", role: .cancel) {}
+                                }
+                                Button("Restore", action: restoreBoard)
+                                    .disabled(!hasSave)
+                            }.buttonStyle(.bordered)
+                            Text(sim.model == .custom && rule.uppercased() != appliedRule ? "Apply your rule before saving." :
+                                savedGeneration.map { "Saved generation \($0) on this device." } ?? "One saved experiment per model on this device.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }.alert("Couldn’t save or restore this experiment.", isPresented: $fileError) {
+                            Button("OK", role: .cancel) {}
+                        }
                         VStack(spacing: 3) {
                             Text("By James Temple").font(.footnote.weight(.semibold))
                             Text("Open source • MIT License").font(.caption2)
@@ -281,16 +378,18 @@ private struct GridScreen: View {
     var body: some View {
         Group {
             if let selection { choices(selection) } else { grid }
+        }.onChange(of: sim.model, initial: true) { _, _ in
+            hasSave = FileManager.default.fileExists(atPath: sim.checkpointURL.path)
         }.sheet(isPresented: $showPrivacy) {
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         Text("TesseraGrid Lab").font(.title.bold())
-                        Text("Effective December 13, 2026").font(.caption)
-                        Text("Simulations run locally on your device. This application does not collect, transmit, sell or share personal information. It has no analytics, telemetry, advertising, tracking SDKs, accounts or cloud synchronization. No internet connection is required.")
+                        Text("Effective December 15, 2026").font(.caption)
+                        Text("Simulations run locally on your device. Saved experiments stay in app storage and may be included in device backups. This application does not collect, transmit, sell or share personal information. It has no analytics, telemetry, advertising, tracking SDKs, accounts or cloud synchronization. No internet connection is required.")
                         Text("Apple may independently process App Store transactions and device diagnostics under its own privacy policies and settings.")
-                        Link("Privacy policy on GitHub", destination: URL(string: "https://github.com/James-HoneyBadger/Tessera_Grid_iPhone/blob/main/PRIVACY.md")!)
-                        Link("Contact the developer", destination: URL(string: "https://github.com/James-HoneyBadger/Tessera_Grid_iPhone/issues")!)
+                        Link("Privacy policy on GitHub", destination: URL(string: "https://github.com/James-HoneyBadger/Tessera_Grid_Apple/blob/main/PRIVACY.md")!)
+                        Link("Contact the developer", destination: URL(string: "https://github.com/James-HoneyBadger/Tessera_Grid_Apple/issues")!)
                     }.padding().frame(maxWidth: 550, alignment: .leading)
                 }.navigationTitle("Privacy Policy")
                  .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showPrivacy = false } } }

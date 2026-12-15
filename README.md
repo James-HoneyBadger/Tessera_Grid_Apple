@@ -20,6 +20,7 @@ The current Xcode project targets iPhone running iOS 17 or later and iPad runnin
 - Load a built-in pattern, edit cells by touch and choose colors for models with multiple cell states.
 - Run, pause, adjust the speed or advance one generation at a time.
 - Change the elementary rule number or define custom birth and survival rules.
+- In version 1.1, save one experiment per model on your device. Scroll below Speed to save or restore. Restore pauses the board at the saved generation. Apply custom rules before saving.
 
 Simulations run offline. The app has no ads, analytics, telemetry, accounts or tracking. See the [privacy policy](PRIVACY.md).
 

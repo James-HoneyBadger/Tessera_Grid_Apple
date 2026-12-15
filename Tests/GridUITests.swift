@@ -1,6 +1,24 @@
 import XCTest
 
 final class GridUITests: XCTestCase {
+    @MainActor func testCheckpoint() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["Step"].tap()
+        let save = app.buttons["Save"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        if app.buttons["Replace"].waitForExistence(timeout: 1) { app.buttons["Replace"].tap() }
+        XCTAssertTrue(app.staticTexts["Saved generation 1 on this device."].waitForExistence(timeout: 3))
+        app.terminate()
+        app.launch()
+        let restore = app.buttons["Restore"]
+        if !restore.isHittable { app.swipeUp() }
+        restore.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Generation: 1 ")).firstMatch.waitForExistence(timeout: 3))
+    }
+
     @MainActor func testRoundTrip() {
         continueAfterFailure = false
         let app = XCUIApplication()
