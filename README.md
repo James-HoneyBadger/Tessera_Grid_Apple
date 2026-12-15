@@ -1,5 +1,7 @@
 # TesseraGrid Lab for iOS
 
+[![Download on the App Store](docs/assets/app-store.svg)](https://apps.apple.com/us/app/tesseragrid-lab/id6846962721)
+
 A native SwiftUI cellular automata application by James Temple, using the MIT-licensed Rust engine from the separate [Honey Badger Universe LLC TesseraGrid project](https://github.com/HoneyBadgerUniverseLLC/TesseraGrid).
 
 ## Features
