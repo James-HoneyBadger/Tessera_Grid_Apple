@@ -8,4 +8,4 @@ Version 1.1 lets you save one experiment per model. The board, generation, speed
 
 Apple may independently process App Store transactions and device diagnostics under its own privacy policies and settings. This is separate from the application.
 
-For questions, use the Issues page of the [personal iOS repository](https://github.com/James-HoneyBadger/Tessera_Grid_iPhone/issues).
+For questions, use the Issues page of the [personal iOS repository](https://github.com/James-HoneyBadger/Tessera_Grid_Apple/issues).

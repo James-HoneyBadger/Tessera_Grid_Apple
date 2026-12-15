@@ -388,8 +388,8 @@ private struct GridScreen: View {
                         Text("Effective December 15, 2026").font(.caption)
                         Text("Simulations run locally on your device. Saved experiments stay in app storage and may be included in device backups. This application does not collect, transmit, sell or share personal information. It has no analytics, telemetry, advertising, tracking SDKs, accounts or cloud synchronization. No internet connection is required.")
                         Text("Apple may independently process App Store transactions and device diagnostics under its own privacy policies and settings.")
-                        Link("Privacy policy on GitHub", destination: URL(string: "https://github.com/James-HoneyBadger/Tessera_Grid_iPhone/blob/main/PRIVACY.md")!)
-                        Link("Contact the developer", destination: URL(string: "https://github.com/James-HoneyBadger/Tessera_Grid_iPhone/issues")!)
+                        Link("Privacy policy on GitHub", destination: URL(string: "https://github.com/James-HoneyBadger/Tessera_Grid_Apple/blob/main/PRIVACY.md")!)
+                        Link("Contact the developer", destination: URL(string: "https://github.com/James-HoneyBadger/Tessera_Grid_Apple/issues")!)
                     }.padding().frame(maxWidth: 550, alignment: .leading)
                 }.navigationTitle("Privacy Policy")
                  .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showPrivacy = false } } }
