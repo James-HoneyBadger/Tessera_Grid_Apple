@@ -1,6 +1,30 @@
 import XCTest
 
 final class GridUITests: XCTestCase {
+    @MainActor func testExplorer() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["Step"].tap()
+        app.buttons["openExplorer"].tap()
+        let blinker = app.buttons["Blinker"]
+        XCTAssertTrue(blinker.waitForExistence(timeout: 5))
+        if !blinker.isHittable { app.swipeUp() }
+        blinker.tap()
+        app.buttons["Repeat"].tap()
+        app.buttons["explorerRun"].tap()
+        XCTAssertTrue(app.staticTexts["Period 2 · matches generation 0"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Collision"].tap()
+        app.buttons["explorerRun"].tap()
+        XCTAssertTrue(app.staticTexts["Period 1 · matches generation 22"].firstMatch.waitForExistence(timeout: 8))
+        app.buttons["Glider"].tap()
+        app.buttons["Population"].tap()
+        app.buttons["explorerRun"].tap()
+        XCTAssertTrue(app.staticTexts["Population unchanged for 5 steps"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Generation: 1 ")).firstMatch.waitForExistence(timeout: 4))
+    }
+
     @MainActor func testCheckpoint() {
         continueAfterFailure = false
         let app = XCUIApplication()
