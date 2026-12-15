@@ -1,9 +1,37 @@
 // Appended to the Swift model by Tests/check.sh. No mocks or UI frameworks substituted.
 @main struct Audit {
-    static func main() {
+    static func main() throws {
         let reverse = CommandLine.arguments.contains("--reverse")
         let modes = reverse ? Array(Model.allCases.reversed()) : Model.allCases
         let sim = Simulation()
+        // The host harness redirects app storage into a disposable directory.
+        precondition(ProcessInfo.processInfo.environment["TG_TEST_STORAGE"] != nil)
+        for model in modes {
+            let source = Simulation()
+            source.select(model)
+            if model == .elementary { source.elementaryRule(30) }
+            if model == .custom { source.customRules(72, 12) }
+            for _ in 0..<13 { source.step() }
+            try source.save(rule: "B36/S23", wolfram: 30, speed: 0.45)
+            let restored = Simulation()
+            restored.select(model)
+            let record = try restored.restore()
+            precondition(record.speed == 0.45 && record.rule == "B36/S23" && record.wolfram == 30)
+            for _ in 0..<50 {
+                precondition(source.generation == restored.generation && source.marker == restored.marker)
+                precondition(source.cells == restored.cells)
+                source.step()
+                restored.step()
+            }
+            let cells = restored.cells
+            try Data("invalid".utf8).write(to: restored.checkpointURL)
+            do {
+                _ = try restored.restore()
+                fatalError("Accepted a damaged experiment")
+            } catch {
+                precondition(restored.cells == cells && restored.generation == 63)
+            }
+        }
         var switches = 0
         for source in modes {
             for target in modes where source != target {

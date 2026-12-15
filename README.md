@@ -7,6 +7,7 @@ A native SwiftUI cellular automata application by James Temple, using the MIT-li
 - Eleven models: Conway's Game of Life, High Life, Hexagonal Life, Elementary 1D, Immigration, Rainbow, Langton's Ant, Wireworld, Brian's Brain, Generations, and Custom Rules.
 - Default glider, model-specific patterns, touch editing, multiple cell colors, speed control and run/pause/step.
 - Editable elementary rule and custom B/S rule.
+- Save one experiment per model on this device. Scroll below Speed to save or restore. Restore pauses the board at the saved generation. Apply custom rules before saving.
 - Local simulation; no app telemetry, analytics, advertisements, accounts or tracking. No internet connection required.
 
 ## Build

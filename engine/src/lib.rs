@@ -285,3 +285,88 @@ mod bridge_tests {
 
 #[cfg(test)]
 mod audit;
+
+// The Swift envelope stores the model, rule, generation and clock settings.
+// Store simulation cells, never the rendered ant overlay.
+fn snapshot(s: &Session) -> Vec<u8> {
+    let mut bytes = s.engine.state_cells();
+    bytes.push(u8::from(s.engine.boundary() == core::BoundaryMode::Fixed));
+    bytes.extend(s.engine.aux_state());
+    bytes
+}
+
+fn restore(s: &mut Session, bytes: &[u8]) -> bool {
+    let n = s.engine.get_grid().cells().len();
+    if bytes.len() <= n
+        || bytes[n] > 1
+        || bytes[..n].iter().any(|&v| v > s.engine.max_state())
+        || s.engine.validate_aux_state(&bytes[n + 1..]).is_err()
+    {
+        return false;
+    }
+    s.engine.set_boundary(if bytes[n] == 1 {
+        core::BoundaryMode::Fixed
+    } else {
+        core::BoundaryMode::Wrap
+    });
+    s.engine.set_cells(&bytes[..n]);
+    s.engine.set_aux_state(&bytes[n + 1..]);
+    true
+}
+
+/// # Safety
+/// Session must be live and out must hold cap writable bytes without aliasing it.
+#[no_mangle]
+pub unsafe extern "C" fn tg_save(session: *const Session, out: *mut u8, cap: usize) -> usize {
+    let Some(s) = session.as_ref() else { return 0 };
+    let data = snapshot(s);
+    if out.is_null() || data.len() > cap {
+        return 0;
+    }
+    std::ptr::copy_nonoverlapping(data.as_ptr(), out, data.len());
+    data.len()
+}
+
+/// # Safety
+/// Session must be exclusive and data must point to len independent readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn tg_load(session: *mut Session, data: *const u8, len: usize) -> bool {
+    if data.is_null() || len > 512 * 512 + 18 {
+        return false;
+    }
+    session
+        .as_mut()
+        .is_some_and(|s| restore(s, std::slice::from_raw_parts(data, len)))
+}
+
+#[cfg(test)]
+mod checkpoint_tests {
+    use super::*;
+    #[test]
+    fn continuation() {
+        for i in 0..Mode::ALL.len() {
+            unsafe {
+                let a = tg_create(i, 36, 36);
+                let b = tg_create(i, 36, 36);
+                if i == 0 {
+                    (*a).engine.set_boundary(core::BoundaryMode::Fixed);
+                }
+                for _ in 0..17 {
+                    tg_advance(a);
+                }
+                let bytes = snapshot(&*a);
+                let before = snapshot(&*b);
+                assert!(!restore(&mut *b, &bytes[1..]));
+                assert_eq!(before, snapshot(&*b));
+                assert!(restore(&mut *b, &bytes));
+                for _ in 0..80 {
+                    assert_eq!(snapshot(&*a), snapshot(&*b), "model {i}");
+                    tg_advance(a);
+                    tg_advance(b);
+                }
+                tg_destroy(a);
+                tg_destroy(b);
+            }
+        }
+    }
+}
