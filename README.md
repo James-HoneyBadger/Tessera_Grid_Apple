@@ -24,6 +24,10 @@ The current Xcode project targets iPhone running iOS 17 or later and iPad runnin
 
 Simulations run offline. The app has no ads, analytics, telemetry, accounts or tracking. See the [privacy policy](PRIVACY.md).
 
+## Rule Explorer preview
+
+Try [Rule Explorer](docs/rule-explorer.md) in this development build. Choose Collision, run until the board repeats, then rewind to see how two gliders settle into a block. Share a rule code or copy a board as RLE.
+
 ## Build for iPhone and iPad
 
 Install Xcode and Rust on an Apple silicon Mac, then run these commands from the repository root.

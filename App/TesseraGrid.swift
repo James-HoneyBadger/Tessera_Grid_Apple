@@ -148,6 +148,8 @@ private func ruleMasks(_ rule: String) -> (UInt16, UInt16)? {
 
 private struct GridScreen: View {
     @StateObject private var sim = Simulation()
+    @StateObject private var explorer = RuleLab()
+    @State private var showExplorer = false
     @State private var running = false
     @State private var speed = 0.68
     private var interval: Double { 0.83 - speed }
@@ -224,6 +226,9 @@ private struct GridScreen: View {
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("chooseModel")
+                Button("Rule Explorer") { running = false; showExplorer = true }
+                    .accessibilityIdentifier("openExplorer")
+                    .sheet(isPresented: $showExplorer) { RuleExplorerView(lab: explorer) }
                 ScrollView {
                     VStack(spacing: 10) {
                         Text(sim.model.rule).font(.caption).foregroundStyle(.secondary)
@@ -400,5 +405,199 @@ private struct GridScreen: View {
                 if running && !Task.isCancelled { step() }
             }
         }.onChange(of: phase) { _, p in if p != .active { running = false; resumeAfterPicker = false } }
+    }
+}
+
+@_silgen_name("tg_lab_new") private func newLab() -> OpaquePointer
+@_silgen_name("tg_lab_free") private func freeLab(_ lab: OpaquePointer)
+@_silgen_name("tg_lab_action") private func labAction(_ lab: OpaquePointer, _ op: UInt32, _ arg: Int, _ text: UnsafePointer<UInt8>?, _ length: Int) -> UnsafeMutablePointer<CChar>?
+@_silgen_name("tg_lab_release") private func releaseLabText(_ text: UnsafeMutablePointer<CChar>)
+
+private struct ExplorerRule: Codable, Equatable {
+    var version = 1
+    var seed: UInt32 = 1981
+    var mode = 0
+    var diamond = false
+    var radius = 1
+    var states = 2
+    var activation = 35
+    var density = 30
+    var quiet = true
+    var notation = "B3/S23"
+}
+
+private struct ExplorerFrame: Decodable {
+    let rule: ExplorerRule
+    let code: String
+    let cells: [UInt8]
+    let generation, population, cursor, count: Int
+    let notice, error, exported: String?
+}
+
+private final class RuleLab: ObservableObject {
+    enum Action: UInt32 { case read, step, restart, seek, load, rle, json }
+    private let handle = newLab()
+    @Published private(set) var frame: ExplorerFrame?
+    @Published var message = ""
+    @Published var running = false
+    @Published var draft = ExplorerRule()
+    @Published var stop = 0
+    init() { perform(.read) }
+    deinit { freeLab(handle) }
+
+    func perform(_ action: Action, _ value: Int = 0, text: String = "") {
+        if action != .step { running = false }
+        guard text.utf8.count <= 32768 else { message = "Input exceeds 32 KiB."; return }
+        let bytes = Array(text.utf8)
+        let result = bytes.withUnsafeBufferPointer {
+            labAction(handle, action.rawValue, value, $0.baseAddress, $0.count)
+        }
+        guard let result else { running = false; message = "Explorer unavailable."; return }
+        defer { releaseLabText(result) }
+        let data = Data(bytes: result, count: strlen(result))
+        guard let next = try? JSONDecoder().decode(ExplorerFrame.self, from: data) else {
+            running = false; message = "Couldn’t read board."; return
+        }
+        if let error = next.error { message = error; return }
+        frame = next
+        if action == .load { draft = next.rule }
+        message = next.notice ?? ""
+        if next.notice != nil { running = false }
+        if let exported = next.exported {
+            UIPasteboard.general.string = exported
+            message = action == .json ? "Rule JSON copied" : "Board RLE copied"
+        }
+    }
+
+    func apply(random: Bool = false) {
+        if random { draft.seed = UInt32.random(in: .min ... .max) }
+        if let data = try? JSONEncoder().encode(draft) {
+            perform(.load, text: String(decoding: data, as: UTF8.self))
+        }
+    }
+}
+
+private struct RuleExplorerView: View {
+    @ObservedObject var lab: RuleLab
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @State private var incoming = ""
+    private let modes = ["Birth / Survival", "Anisotropic", "Isotropic", "Totalistic", "Shell-totalistic", "State-totalistic"]
+    private let colors: [Color] = [.black, .mint, .orange, .cyan, .pink, .purple, .yellow, .white]
+
+    private func board(_ f: ExplorerFrame) -> some View {
+        VStack(spacing: 8) {
+            Text(f.rule.mode == 0 ? f.rule.notation : modes[f.rule.mode]).font(.headline)
+            Canvas { context, size in
+                let width = size.width / 48
+                for (i, v) in f.cells.enumerated() where v != 0 {
+                    let rect = CGRect(x: CGFloat(i % 48) * width, y: CGFloat(i / 48) * width,
+                                      width: width - 0.4, height: width - 0.4)
+                    context.fill(Path(rect), with: .color(colors[Int(v)]))
+                }
+            }
+            .background(Color(red: 0.07, green: 0.13, blue: 0.19))
+            .aspectRatio(1, contentMode: .fit).frame(maxWidth: 420)
+            .accessibilityLabel("48 by 48 wrapping board")
+            Text("Generation \(f.generation) • Population \(f.population)").monospacedDigit()
+                .accessibilityIdentifier("explorerStats")
+            HStack {
+                Text("History")
+                Slider(value: Binding(get: { Double(f.cursor) }, set: { lab.perform(.seek, Int($0)) }),
+                       in: 0...Double(max(1, f.count - 1)), step: 1).disabled(f.count < 2)
+            }
+            HStack {
+                Button(lab.running ? "Pause" : "Run") { lab.message = ""; lab.running.toggle() }
+                    .buttonStyle(.borderedProminent).accessibilityIdentifier("explorerRun")
+                Button("Step") { lab.running = false; lab.perform(.step, lab.stop) }
+                Button("Restart") { lab.perform(.restart) }
+            }.buttonStyle(.bordered)
+            if !lab.message.isEmpty { Text(lab.message).font(.callout.bold()).foregroundStyle(.primary) }
+            Picker("Stop", selection: $lab.stop) {
+                Text("Manual").tag(0)
+                Text("Population").tag(1)
+                Text("Repeat").tag(2)
+            }.pickerStyle(.segmented)
+            Text("Stop after 5 unchanged population counts or an exact repeat within 256 steps.")
+                .font(.footnote).foregroundStyle(.secondary)
+            HStack {
+                Button("Blinker") { lab.perform(.load, text: "x = 3, y = 1, rule = B3/S23\n3o!") }
+                Button("Collision") { lab.perform(.load, text: "x = 14, y = 14, rule = B3/S23\nbo$2bo$3o9$11b3o$11bo$12bo!") }
+                Button("Glider") { lab.perform(.load, text: "x = 3, y = 3, rule = B3/S23\nbo$2bo$3o!") }
+            }.buttonStyle(.bordered)
+        }
+    }
+
+    private var settings: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                Picker("Rule mode", selection: $lab.draft.mode) {
+                    ForEach(modes.indices, id: \.self) { Text(modes[$0]).tag($0) }
+                }.pickerStyle(.menu)
+                if lab.draft.mode == 0 {
+                    TextField("B3/S23", text: $lab.draft.notation).textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled().textInputAutocapitalization(.characters)
+                        .accessibilityIdentifier("explorerNotation")
+                    Text("Birth / Survival • B3/S23, B2/S/C3 or 23/3/4").font(.footnote)
+                } else {
+                    Picker("Neighborhood", selection: $lab.draft.diamond) {
+                        Text("Moore").tag(false)
+                        Text("von Neumann").tag(true)
+                    }.pickerStyle(.segmented)
+                    Stepper("Radius \(lab.draft.radius)", value: $lab.draft.radius, in: 1...3)
+                    Stepper("States \(lab.draft.states)", value: $lab.draft.states, in: 2...8)
+                    Stepper("Activation \(lab.draft.activation)%", value: $lab.draft.activation, in: 0...100)
+                    Toggle("Keep empty neighborhoods empty", isOn: $lab.draft.quiet)
+                }
+                Stepper("Starting density \(lab.draft.density)%", value: $lab.draft.density, in: 0...100)
+                HStack {
+                    Button("Apply") { lab.apply() }
+                    Button(lab.draft.mode == 0 ? "New board" : "New rule") { lab.apply(random: true) }
+                }.buttonStyle(.bordered)
+            }
+        }
+    }
+
+    private func sharing(_ f: ExplorerFrame) -> some View {
+        GroupBox("Share or import") {
+            VStack(spacing: 10) {
+                Text(f.code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                HStack {
+                    ShareLink(item: f.code) { Label("Code", systemImage: "square.and.arrow.up") }
+                    Button("Copy JSON") { lab.perform(.json) }
+                    Button("Copy RLE") { lab.perform(.rle) }
+                }.font(.callout)
+                TextField("TG1 code, B/S, JSON or RLE", text: $incoming, axis: .vertical)
+                    .lineLimit(2...5).textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                Button("Import") { lab.perform(.load, text: incoming) }.disabled(incoming.isEmpty)
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let f = lab.frame {
+                    VStack(spacing: 14) {
+                        board(f)
+                        settings
+                        sharing(f)
+                        if !lab.message.isEmpty { Text(lab.message).font(.callout) }
+                    }.padding().frame(maxWidth: 550).frame(maxWidth: .infinity)
+                }
+            }
+            .navigationTitle("Rule Explorer").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .onDisappear { lab.running = false }
+        .onChange(of: phase) { _, p in if p != .active { lab.running = false } }
+        .task(id: lab.running) {
+            while lab.running && !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                if lab.running && !Task.isCancelled { lab.perform(.step, lab.stop) }
+            }
+        }
     }
 }

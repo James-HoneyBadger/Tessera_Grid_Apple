@@ -10,11 +10,9 @@ pub mod core {
 mod automata;
 #[path = "../../upstream/tessera-grid-rs/src/patterns.rs"]
 mod patterns;
-#[cfg(test)]
 mod sim {
     pub const MAX_GRID_SIDE: usize = 4096;
 }
-#[cfg(test)]
 #[path = "../../upstream/tessera-grid-rs/src/rle.rs"]
 mod rle;
 use automata::{Automaton, Mode};
@@ -370,3 +368,5 @@ mod checkpoint_tests {
         }
     }
 }
+mod explorer;
+mod lab_bridge;

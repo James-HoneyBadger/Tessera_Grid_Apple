@@ -75,7 +75,11 @@ fn parse_with_limit(source: &str, max_cells: usize) -> RlePattern {
 /// In strict mode any malformed content (a bad header, an unknown character, a
 /// zero-length run, a dangling count, a missing terminator or trailing content
 /// after the `!`) is an error instead of a warning.
-fn parse_document(source: &str, max_cells: usize, strict: bool) -> Result<RlePattern, String> {
+pub(crate) fn parse_document(
+    source: &str,
+    max_cells: usize,
+    strict: bool,
+) -> Result<RlePattern, String> {
     let mut width = None;
     let mut height = None;
     let mut rule = None;
