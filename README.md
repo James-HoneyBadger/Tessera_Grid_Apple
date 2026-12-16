@@ -41,3 +41,5 @@ In Xcode, choose an iPhone or iPad simulator and click Run. For a physical devic
 ## License
 
 TesseraGrid Lab is available under the [MIT license](LICENSE). See [UPSTREAM.md](UPSTREAM.md) for the Rust engine’s origin and attribution.
+
+[App support](https://honeybadgeruniverse.com/apps/tesseragrid-lab/support.html) · [Privacy policy](https://honeybadgeruniverse.com/apps/tesseragrid-lab/privacy.html)
