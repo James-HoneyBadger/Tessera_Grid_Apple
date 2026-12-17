@@ -34,7 +34,7 @@ Activation controls how often a neighborhood is assigned a nonzero output. Densi
 
 ## Credits
 
-[Cenysor’s Cells](https://cenysor.neocities.org/programming/cells/) inspired the rule generation controls. **minh27ten** suggested combining rule strings and automatic stops with history and RLE for collision analysis. TesseraGrid implements its own rules and exchange format.
+[u/cenysor’s Cells](https://cenysor.neocities.org/programming/cells/) inspired the rule generation controls. **u/minh_27_ten** suggested combining rule strings and automatic stops with history and RLE for collision analysis. TesseraGrid implements its own rules and exchange format.
 
 ## Development checks
 

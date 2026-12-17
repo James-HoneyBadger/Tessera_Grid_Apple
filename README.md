@@ -47,3 +47,7 @@ In Xcode, choose an iPhone or iPad simulator and click Run. For a physical devic
 TesseraGrid Lab is available under the [MIT license](LICENSE). See [UPSTREAM.md](UPSTREAM.md) for the Rust engine’s origin and attribution.
 
 [App support](https://honeybadgeruniverse.com/apps/tesseragrid-lab/support.html) · [Privacy policy](https://honeybadgeruniverse.com/apps/tesseragrid-lab/privacy.html)
+
+## Golly reference validation
+
+The Apple simulation and Rule Explorer bridges matched 836,352 independent Golly 3.3 reference cell states without a discrepancy in the tested conditions. See [method, results and limits](docs/golly-validation.md).

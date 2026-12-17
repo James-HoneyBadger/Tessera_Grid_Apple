@@ -370,3 +370,6 @@ mod checkpoint_tests {
 }
 mod explorer;
 mod lab_bridge;
+
+#[cfg(test)]
+mod golly_reference;
