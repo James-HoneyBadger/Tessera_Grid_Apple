@@ -8,7 +8,7 @@ TesseraGrid Lab is a cellular automata simulator for **iPhone and iPad**. Start 
 
 ## Platform support
 
-The current Xcode project targets iPhone running iOS 17 or later and iPad running iPadOS 17 or later. It has no separate native macOS or visionOS target.
+The current Xcode project targets iPhone running iOS 17 or later and iPad running iPadOS 17 or later. It has no separate native macOS or visionOS target. The development Watch companion for the next release is described in [Apple Watch](docs/watch/README.md).
 
 ## Getting the app
 
