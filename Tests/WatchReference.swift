@@ -30,6 +30,16 @@ struct Vector: Decodable {
         precondition(e.cells == initial)
         e.seed(.clear); precondition(e.population == 0 && e.generation == 0)
         e.toggle(x:0,y:0); precondition(e.population == 1); e.step(); precondition(e.population == 0)
+        e.tracking = true
+        e.seed(.glider)
+        for _ in 0..<3 { e.step(); precondition(e.lastRepeat == nil) }
+        e.step(); precondition(e.lastRepeat == WristRepeat(period: 4, dx: 1, dy: 1))
+        e.seed(.blinker); e.step(); precondition(e.lastRepeat == nil)
+        e.step(); precondition(e.lastRepeat == WristRepeat(period: 2, dx: 0, dy: 0))
+        e.seed(.block); e.step(); precondition(e.lastRepeat == WristRepeat(period: 1, dx: 0, dy: 0))
+        e.toggle(x: 0, y: 0); precondition(e.lastRepeat == nil)
+        e.seed(.glider); e.step(); e.rule = .highLife; precondition(e.lastRepeat == nil)
+        print("PASS bounded Watch repeat detector, still life, blinker, glider and reset")
         print("PASS \(cases) Golly cases, \(count) exact frames; Watch presets and editing")
     }
 }

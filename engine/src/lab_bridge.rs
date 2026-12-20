@@ -43,7 +43,7 @@ pub unsafe extern "C" fn tg_lab_action(
     let mut exported = None;
     match op {
         0 => {}
-        1 => notice = lab.advance(arg as u8),
+        1 if arg <= 3 => notice = lab.advance(arg as u8),
         2 => lab.reset(),
         3 if arg < lab.count() => lab.cursor = arg,
         4 if !text.is_null() && (1..=32768).contains(&len) => {

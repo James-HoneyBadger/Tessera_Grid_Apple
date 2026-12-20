@@ -253,15 +253,73 @@ struct Frame {
     cells: Vec<u8>,
     population: usize,
     generation: u64,
+    counts: [u16; 8],
+    rows: [[u8; 8]; N],
+    columns: [[u8; 8]; N],
 }
 impl Frame {
     fn new(cells: Vec<u8>, generation: u64) -> Self {
-        let population = cells.iter().filter(|&&v| v != 0).count();
-        Self {
-            cells,
-            population,
-            generation,
+        let mut counts = [0u16; 8];
+        let mut rows = [[0u8; 8]; N];
+        let mut columns = [[0u8; 8]; N];
+        for (i, &v) in cells.iter().enumerate() {
+            counts[v as usize] += 1;
+            rows[i / N][v as usize] += 1;
+            columns[i % N][v as usize] += 1;
         }
+        Self {
+            population: N * N - usize::from(counts[0]),
+            cells,
+            generation,
+            counts,
+            rows,
+            columns,
+        }
+    }
+
+    // Return a whole-board translation of old into self, never just a
+    // population or hash match. Exact equality wins; among equivalent
+    // nonzero torus offsets choose the shortest, then a stable tie-break.
+    fn shift_from(&self, old: &Self) -> Option<(i32, i32)> {
+        if self.counts != old.counts {
+            return None;
+        }
+        if self.cells == old.cells {
+            return Some((0, 0));
+        }
+        let xs: Vec<_> = (0..N)
+            .filter(|&dx| (0..N).all(|x| old.columns[x] == self.columns[(x + dx) % N]))
+            .collect();
+        let ys: Vec<_> = (0..N)
+            .filter(|&dy| (0..N).all(|y| old.rows[y] == self.rows[(y + dy) % N]))
+            .collect();
+        let signed = |d: usize| {
+            if d >= N / 2 {
+                d as i32 - N as i32
+            } else {
+                d as i32
+            }
+        };
+        let mut best = None;
+        for dy in ys {
+            for &dx in &xs {
+                let x = signed(dx);
+                let y = signed(dy);
+                let key = (x * x + y * y, x, y);
+                if best.is_some_and(|b| key >= b) {
+                    continue;
+                }
+                if (0..N).all(|row| {
+                    let a = &old.cells[row * N..(row + 1) * N];
+                    let dest = (row + dy) % N;
+                    let b = &self.cells[dest * N..(dest + 1) * N];
+                    a[N - dx..] == b[..dx] && a[..N - dx] == b[dx..]
+                }) {
+                    best = Some(key);
+                }
+            }
+        }
+        best.map(|(_, x, y)| (x, y))
     }
 }
 pub struct Lab {
@@ -324,6 +382,7 @@ impl Lab {
                 .history
                 .iter()
                 .rev()
+                .take(CAP - 1)
                 .find(|f| f.cells == next.cells)
                 .map(|f| {
                     format!(
@@ -332,6 +391,21 @@ impl Lab {
                         f.generation
                     )
                 }),
+            3 => self.history.iter().rev().take(CAP - 1).find_map(|f| {
+                next.shift_from(f).map(|(dx, dy)| {
+                    let period = next.generation - f.generation;
+                    let kind = match (period, dx, dy, next.population) {
+                        (1, 0, 0, 0) => "Empty fixed point",
+                        (1, 0, 0, _) => "Still life",
+                        (_, 0, 0, _) => "Stationary oscillator",
+                        _ => "Translating repeat",
+                    };
+                    format!(
+                        "{kind} · period {period} · shift ({dx:+},{dy:+}) · matches generation {}",
+                        f.generation
+                    )
+                })
+            }),
             _ => None,
         };
         self.history.push_back(next);
@@ -522,6 +596,132 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn motion_classifies_still_life_oscillator_and_glider() {
+        let mut lab = Lab::default();
+        lab.import("x = 2, y = 2, rule = B3/S23\n2o$2o!").unwrap();
+        assert_eq!(
+            lab.advance(3).as_deref(),
+            Some("Still life · period 1 · shift (+0,+0) · matches generation 0")
+        );
+        lab.import("x = 3, y = 1, rule = B3/S23\n3o!").unwrap();
+        assert!(lab.advance(3).is_none());
+        assert_eq!(
+            lab.advance(3).as_deref(),
+            Some("Stationary oscillator · period 2 · shift (+0,+0) · matches generation 0")
+        );
+        lab.import("x = 3, y = 3, rule = B3/S23\nbo$2bo$3o!")
+            .unwrap();
+        for _ in 0..3 {
+            assert!(lab.advance(3).is_none());
+        }
+        assert_eq!(
+            lab.advance(3).as_deref(),
+            Some("Translating repeat · period 4 · shift (+1,+1) · matches generation 0")
+        );
+        lab.cursor = 0;
+        assert!(lab.advance(3).is_none());
+        assert_eq!(lab.count(), 2);
+    }
+
+    // Independent pointwise translation, including a crossing of both seams.
+    fn shifted(src: &[u8], dx: usize, dy: usize) -> Vec<u8> {
+        let mut dst = vec![0; N * N];
+        for y in 0..N {
+            for x in 0..N {
+                dst[((y + dy) % N) * N + (x + dx) % N] = src[y * N + x];
+            }
+        }
+        dst
+    }
+
+    #[test]
+    fn motion_compares_every_state_and_wraps_both_axes() {
+        let mut a = vec![0; N * N];
+        a[0] = 1;
+        a[N - 1] = 2;
+        a[N * (N - 1)] = 3;
+        a[N * N - 1] = 4;
+        let original = Frame::new(a.clone(), 0);
+        for (dx, dy) in [(0, 0), (1, 1), (N - 1, 2), (2, N - 1), (N / 2, 0)] {
+            let expected = |d: usize| {
+                if d >= N / 2 {
+                    d as i32 - N as i32
+                } else {
+                    d as i32
+                }
+            };
+            assert_eq!(
+                Frame::new(shifted(&a, dx, dy), 1).shift_from(&original),
+                Some((expected(dx), expected(dy)))
+            );
+        }
+        let mut changed = shifted(&a, 1, 1);
+        changed.swap(0, 1); // preserves the state histogram, changes geometry/state placement
+        assert_eq!(Frame::new(changed, 1).shift_from(&original), None);
+        // Same row/column populations but a different arrangement.
+        let mut first = vec![0; N * N];
+        let mut second = first.clone();
+        for (x, y) in [(0, 0), (1, 1), (2, 2)] {
+            first[y * N + x] = 1;
+        }
+        for (x, y) in [(0, 0), (2, 1), (1, 2)] {
+            second[y * N + x] = 1;
+        }
+        assert_eq!(
+            Frame::new(second, 1).shift_from(&Frame::new(first, 0)),
+            None
+        );
+    }
+
+    #[test]
+    fn motion_glider_crosses_the_torus_seams() {
+        let mut lab = Lab::default();
+        lab.import("x = 3, y = 3, rule = B3/S23\nbo$2bo$3o!")
+            .unwrap();
+        let start = shifted(lab.cells(), 24, 24);
+        lab = Lab::new(lab.rule.clone(), start.clone());
+        for _ in 0..3 {
+            assert!(lab.advance(3).is_none());
+        }
+        assert_eq!(
+            lab.advance(3).as_deref(),
+            Some("Translating repeat · period 4 · shift (+1,+1) · matches generation 0")
+        );
+        assert_eq!(lab.cells(), shifted(&start, 1, 1));
+    }
+
+    #[test]
+    fn b0_empty_board_is_not_a_fixed_point() {
+        let rule = Rule {
+            notation: "B0/S".into(),
+            ..Rule::default()
+        }
+        .checked()
+        .unwrap();
+        let mut lab = Lab::new(rule, vec![0; N * N]);
+        assert!(lab.advance(3).is_none());
+        assert_eq!(lab.population(), N * N);
+        assert_eq!(
+            lab.advance(3).as_deref(),
+            Some("Stationary oscillator · period 2 · shift (+0,+0) · matches generation 0")
+        );
+        assert_eq!(lab.population(), 0);
+    }
+
+    #[test]
+    fn relative_repeat_exact_priority_and_symmetric_tie_break() {
+        let mut board = vec![0; N * N];
+        board[0] = 1;
+        board[N / 2] = 1;
+        let old = Frame::new(board.clone(), 0);
+        assert_eq!(Frame::new(board.clone(), 1).shift_from(&old), Some((0, 0)));
+        assert_eq!(
+            Frame::new(shifted(&board, N / 4, 0), 1).shift_from(&old),
+            Some((-(N as i32) / 4, 0))
+        );
+    }
+
     #[test]
     fn invalid_input_is_atomic() {
         let mut l = Lab::default();

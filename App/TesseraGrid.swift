@@ -434,6 +434,56 @@ private struct ExplorerFrame: Decodable {
     let notice, error, exported: String?
 }
 
+private struct ExplorerBookmark: Codable, Equatable, Identifiable {
+    var id: String { name }
+    let name: String
+    let generation: Int
+    let rle: String
+}
+
+private struct ExplorerBookmarkStore: Codable, Equatable {
+    var version = 1
+    var entries: [ExplorerBookmark] = []
+    static let limit = 64
+    static let bytes = 1_048_576
+    static var url: URL { URL.applicationSupportDirectory.appending(path: "explorer-bookmarks-v1.json") }
+
+    func validate() throws {
+        guard version == 1, entries.count <= Self.limit,
+              Set(entries.map(\.name)).count == entries.count else { throw CocoaError(.fileReadCorruptFile) }
+        for entry in entries {
+            guard !entry.name.isEmpty, entry.name == entry.name.trimmingCharacters(in: .whitespacesAndNewlines),
+                  entry.name.count <= 64, entry.generation >= 0, entry.rle.utf8.count <= 32768,
+                  entry.rle.hasPrefix("#C TG1-") else { throw CocoaError(.fileReadCorruptFile) }
+            let handle = newLab()
+            defer { freeLab(handle) }
+            let bytes = Array(entry.rle.utf8)
+            let response = bytes.withUnsafeBufferPointer { labAction(handle, 4, 0, $0.baseAddress, $0.count) }
+            guard let response else { throw CocoaError(.fileReadCorruptFile) }
+            defer { releaseLabText(response) }
+            guard let frame = try? JSONDecoder().decode(ExplorerFrame.self, from: Data(bytes: response, count: strlen(response))),
+                  frame.error == nil else { throw CocoaError(.fileReadCorruptFile) }
+        }
+    }
+    static func load(from url: URL) throws -> Self {
+        guard FileManager.default.fileExists(atPath: url.path) else { return Self() }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        let data = try file.read(upToCount: bytes + 1) ?? Data()
+        guard data.count <= bytes else { throw CocoaError(.fileReadCorruptFile) }
+        let value = try JSONDecoder().decode(Self.self, from: data)
+        try value.validate()
+        return value
+    }
+    func save(to url: URL) throws {
+        try validate()
+        let data = try JSONEncoder().encode(self)
+        guard data.count <= Self.bytes else { throw CocoaError(.fileWriteOutOfSpace) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+    }
+}
+
 private final class RuleLab: ObservableObject {
     enum Action: UInt32 { case read, step, restart, seek, load, rle, json }
     private let handle = newLab()
@@ -442,8 +492,53 @@ private final class RuleLab: ObservableObject {
     @Published var running = false
     @Published var draft = ExplorerRule()
     @Published var stop = 0
-    init() { perform(.read) }
+    @Published private(set) var bookmarks: [ExplorerBookmark] = []
+    @Published private(set) var bookmarkError: String?
+    private var store = ExplorerBookmarkStore()
+    private let bookmarkURL: URL
+    init(bookmarkURL: URL = ExplorerBookmarkStore.url) {
+        self.bookmarkURL = bookmarkURL
+        perform(.read)
+        do {
+            store = try ExplorerBookmarkStore.load(from: bookmarkURL)
+            bookmarks = store.entries
+        } catch { bookmarkError = "Bookmarks unavailable; existing file preserved." }
+    }
     deinit { freeLab(handle) }
+
+    private func updateBookmarks(_ proposed: ExplorerBookmarkStore) {
+        guard bookmarkError == nil else { message = "Bookmark storage unavailable."; return }
+        do {
+            guard try ExplorerBookmarkStore.load(from: bookmarkURL) == store else {
+                message = "Bookmarks changed on disk; reopen the app."; return
+            }
+            try proposed.save(to: bookmarkURL)
+            store = proposed
+            bookmarks = store.entries
+        } catch { message = "Could not save bookmarks; previous file preserved." }
+    }
+    func bookmark(_ input: String) {
+        running = false
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= 64, bookmarks.count < ExplorerBookmarkStore.limit,
+              !bookmarks.contains(where: { $0.name == name }), let frame else {
+            message = "Use a unique name (1–64 characters); maximum 64 bookmarks."; return
+        }
+        guard let response = labAction(handle, Action.rle.rawValue, 0, nil, 0) else { message = "Explorer unavailable."; return }
+        defer { releaseLabText(response) }
+        guard let snapshot = try? JSONDecoder().decode(ExplorerFrame.self, from: Data(bytes: response, count: strlen(response))),
+              let rle = snapshot.exported else { message = "Could not read selected frame."; return }
+        var proposed = store
+        proposed.entries.append(ExplorerBookmark(name: name, generation: frame.generation, rle: rle))
+        updateBookmarks(proposed)
+        if bookmarks.contains(where: { $0.name == name }) { message = "Selected frame bookmarked." }
+    }
+    func removeBookmark(_ name: String) {
+        var proposed = store
+        proposed.entries.removeAll { $0.name == name }
+        updateBookmarks(proposed)
+        if !bookmarks.contains(where: { $0.name == name }) { message = "Bookmark removed." }
+    }
 
     func perform(_ action: Action, _ value: Int = 0, text: String = "") {
         if action != .step { running = false }
@@ -482,6 +577,7 @@ private struct RuleExplorerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var incoming = ""
+    @State private var bookmarkName = ""
     private let modes = ["Birth / Survival", "Anisotropic", "Isotropic", "Totalistic", "Shell-totalistic", "State-totalistic"]
     private let colors: [Color] = [.black, .mint, .orange, .cyan, .pink, .purple, .yellow, .white]
 
@@ -517,8 +613,9 @@ private struct RuleExplorerView: View {
                 Text("Manual").tag(0)
                 Text("Population").tag(1)
                 Text("Repeat").tag(2)
-            }.pickerStyle(.segmented)
-            Text("Stop after 5 unchanged population counts or an exact repeat within 256 steps.")
+                Text("Motion").tag(3)
+            }.pickerStyle(.menu)
+            Text("Exact or motion-aware repeat within 256 steps. Shift is signed x/y in cells; population alone does not imply repetition.")
                 .font(.footnote).foregroundStyle(.secondary)
             HStack {
                 Button("Blinker") { lab.perform(.load, text: "x = 3, y = 1, rule = B3/S23\n3o!") }
@@ -575,6 +672,34 @@ private struct RuleExplorerView: View {
         }
     }
 
+    private var bookmarkSection: some View {
+        GroupBox("Experiment bookmarks") {
+            VStack(alignment: .leading, spacing: 10) {
+                if let error = lab.bookmarkError {
+                    Text(error).font(.footnote)
+                } else {
+                    HStack {
+                        TextField("Bookmark name", text: $bookmarkName).textFieldStyle(.roundedBorder)
+                        Button("Save") { lab.bookmark(bookmarkName)
+                            if lab.bookmarks.contains(where: { $0.name == bookmarkName.trimmingCharacters(in: .whitespacesAndNewlines) }) { bookmarkName = "" }
+                        }.disabled(bookmarkName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    ForEach(lab.bookmarks) { bookmark in
+                        VStack(alignment: .leading) {
+                            Text("\(bookmark.name) • gen \(bookmark.generation)").font(.subheadline)
+                            HStack {
+                                Button("Restore") { lab.perform(.load, text: bookmark.rle) }
+                                ShareLink(item: bookmark.rle) { Label("RLE", systemImage: "square.and.arrow.up") }
+                                Button(role: .destructive) { lab.removeBookmark(bookmark.name) } label: { Image(systemName: "trash") }
+                                    .accessibilityLabel("Remove \(bookmark.name)")
+                            }.font(.callout)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -583,6 +708,7 @@ private struct RuleExplorerView: View {
                         board(f)
                         settings
                         sharing(f)
+                        bookmarkSection
                         if !lab.message.isEmpty { Text(lab.message).font(.callout) }
                     }.padding().frame(maxWidth: 550).frame(maxWidth: .infinity)
                 }

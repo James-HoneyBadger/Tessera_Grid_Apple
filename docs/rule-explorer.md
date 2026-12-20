@@ -39,3 +39,7 @@ Activation controls how often a neighborhood is assigned a nonzero output. Densi
 ## Development checks
 
 Run `bash Tests/check.sh` for the host bridge and engine tests and `bash Tests/ui.sh SIMULATOR_UDID` on a disposable simulator. The Explorer UI test checks automatic stopping for all three sample patterns and confirms the original generation survives closing the sheet. The December 15, 2026 local Cargo audit reported no known vulnerabilities in the Apple lockfile.
+
+## Reference parity candidate
+
+The iPhone/iPad engine follows TesseraGrid desktop's exact and motion-aware 256-generation repeat semantics, including full multistate equality and signed wrap displacement. The local bookmark shelf preserves exact selected RLE, generation, and embedded TG1 rule; restore starts a new history at generation zero. No network is involved. The Watch's native binary engine offers a bounded four-generation repeat detector with shifts up to one cell per axis; it does not claim full desktop Rule Explorer parity.

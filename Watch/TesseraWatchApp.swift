@@ -82,6 +82,10 @@ struct WristView: View {
                 }
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+                if let cycle = engine.lastRepeat {
+                    Text("P\(cycle.period) • Δ \(cycle.dx),\(cycle.dy)").font(.caption2).foregroundStyle(ink)
+                        .accessibilityLabel("Repeat period \(cycle.period), shift \(cycle.dx), \(cycle.dy)")
+                }
                 HStack {
                     Button { speed = max(1,speed-1) } label: { Image(systemName:"minus") }
                     .accessibilityLabel("Slower")
@@ -110,6 +114,10 @@ struct WristView: View {
                             }
                         }
                     }
+                    Section("Cycle detection") {
+                        Toggle("Stop on repeat", isOn: $engine.tracking)
+                        Text("Last 4 generations; shifts up to one cell per axis.").font(.caption2)
+                    }
                     Section("Load pattern") {
                         ForEach(WristPattern.allCases) { p in
                             Button(p.rawValue) { engine.seed(p); showOptions = false }
@@ -128,6 +136,7 @@ struct WristView: View {
                 do { try await Task.sleep(for: .seconds(interval)) } catch { return }
                 guard !Task.isCancelled, running, phase == .active else { return }
                 engine.step()
+                if engine.tracking && engine.lastRepeat != nil { running = false; return }
             }
         }
     }

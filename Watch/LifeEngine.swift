@@ -12,11 +12,39 @@ enum WristRule: String, CaseIterable, Identifiable {
     }
 }
 
+struct WristRepeat: Equatable {
+    let period: Int
+    let dx: Int
+    let dy: Int
+}
 struct WristLife {
     let width: Int, height: Int
     var cells: [UInt8]
     var generation = 0
-    var rule: WristRule = .life
+    var rule: WristRule = .life { didSet { resetTracking() } }
+    var tracking = false { didSet { resetTracking() } }
+    private var history: [[UInt8]] = []
+    private(set) var lastRepeat: WristRepeat?
+    private mutating func resetTracking() {
+        history.removeAll(keepingCapacity: true)
+        lastRepeat = nil
+    }
+    private mutating func classifyRepeat() {
+        let offsets = [(0,0),(-1,0),(0,-1),(0,1),(1,0),(-1,-1),(-1,1),(1,-1),(1,1)]
+        lastRepeat = nil
+        for (i, old) in history.reversed().enumerated() {
+            guard old.reduce(0, { $0 + Int($1) }) == population else { continue }
+            for (dx,dy) in offsets {
+                let match = cells.indices.allSatisfy { j in
+                    cells[j] == old[index(j % width - dx, j / width - dy)]
+                }
+                if match { lastRepeat = WristRepeat(period: i+1, dx: dx, dy: dy); break }
+            }
+            if lastRepeat != nil { break }
+        }
+        history.append(cells)
+        if history.count > 4 { history.removeFirst() }
+    }
     init(width: Int = 24, height: Int = 16) {
         precondition(width >= 3 && height >= 3)
         self.width = width; self.height = height
@@ -27,6 +55,7 @@ struct WristLife {
         ((y % height + height) % height) * width + ((x % width + width) % width)
     }
     mutating func step() {
+        if tracking && history.isEmpty { history.append(cells) }
         var next = cells
         for y in 0..<height {
             for x in 0..<width {
@@ -41,12 +70,13 @@ struct WristLife {
             }
         }
         cells = next; generation += 1
+        if tracking { classifyRepeat() }
     }
     mutating func toggle(x: Int, y: Int) {
-        let i = index(x, y); cells[i] = 1 - cells[i]
+        let i = index(x, y); cells[i] = 1 - cells[i]; resetTracking()
     }
     mutating func seed(_ pattern: WristPattern) {
-        cells = Array(repeating: 0, count: cells.count); generation = 0
+        cells = Array(repeating: 0, count: cells.count); generation = 0; resetTracking()
         if pattern == .random {
             cells = cells.map { _ in UInt8.random(in: 0...3) == 0 ? 1 : 0 }
             return
