@@ -614,7 +614,7 @@ private struct RuleExplorerView: View {
                 Text("Population").tag(1)
                 Text("Repeat").tag(2)
                 Text("Motion").tag(3)
-            }.pickerStyle(.menu)
+            }.pickerStyle(.menu).accessibilityIdentifier("explorerStop")
             Text("Exact or motion-aware repeat within 256 steps. Shift is signed x/y in cells; population alone does not imply repetition.")
                 .font(.footnote).foregroundStyle(.secondary)
             HStack {
@@ -680,15 +680,18 @@ private struct RuleExplorerView: View {
                 } else {
                     HStack {
                         TextField("Bookmark name", text: $bookmarkName).textFieldStyle(.roundedBorder)
+                            .accessibilityIdentifier("explorerBookmarkName")
                         Button("Save") { lab.bookmark(bookmarkName)
                             if lab.bookmarks.contains(where: { $0.name == bookmarkName.trimmingCharacters(in: .whitespacesAndNewlines) }) { bookmarkName = "" }
                         }.disabled(bookmarkName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .accessibilityIdentifier("explorerBookmarkSave")
                     }
                     ForEach(lab.bookmarks) { bookmark in
                         VStack(alignment: .leading) {
                             Text("\(bookmark.name) • gen \(bookmark.generation)").font(.subheadline)
                             HStack {
                                 Button("Restore") { lab.perform(.load, text: bookmark.rle) }
+                                    .accessibilityIdentifier("explorerBookmarkRestore-\(bookmark.name)")
                                 ShareLink(item: bookmark.rle) { Label("RLE", systemImage: "square.and.arrow.up") }
                                 Button(role: .destructive) { lab.removeBookmark(bookmark.name) } label: { Image(systemName: "trash") }
                                     .accessibilityLabel("Remove \(bookmark.name)")

@@ -1,6 +1,21 @@
 import XCTest
 
 final class GridUITests: XCTestCase {
+    @MainActor private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<6 {
+            if element.isHittable { return }
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.isHittable)
+    }
+
+    @MainActor private func chooseStop(_ name: String, in app: XCUIApplication) {
+        let stop = app.buttons["explorerStop"]
+        if !stop.isHittable { app.swipeDown() }
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        stop.tap()
+        app.buttons[name].tap()
+    }
     @MainActor func testExplorer() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -11,18 +26,56 @@ final class GridUITests: XCTestCase {
         XCTAssertTrue(blinker.waitForExistence(timeout: 5))
         if !blinker.isHittable { app.swipeUp() }
         blinker.tap()
-        app.buttons["Repeat"].tap()
+        chooseStop("Repeat", in: app)
         app.buttons["explorerRun"].tap()
         XCTAssertTrue(app.staticTexts["Period 2 · matches generation 0"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Collision"].tap()
         app.buttons["explorerRun"].tap()
         XCTAssertTrue(app.staticTexts["Period 1 · matches generation 22"].firstMatch.waitForExistence(timeout: 8))
         app.buttons["Glider"].tap()
-        app.buttons["Population"].tap()
+        chooseStop("Population", in: app)
         app.buttons["explorerRun"].tap()
         XCTAssertTrue(app.staticTexts["Population unchanged for 5 steps"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Generation: 1 ")).firstMatch.waitForExistence(timeout: 4))
+    }
+
+    @MainActor func testMotionAndBookmark() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["openExplorer"].tap()
+        reveal(app.buttons["Glider"], in: app)
+        app.buttons["Glider"].tap()
+        chooseStop("Motion", in: app)
+        app.buttons["explorerRun"].tap()
+        XCTAssertTrue(app.staticTexts["Translating repeat · period 4 · shift (+1,+1) · matches generation 0"].firstMatch.waitForExistence(timeout: 6))
+        let stat = app.staticTexts["explorerStats"]
+        XCTAssertTrue(stat.label.contains("Generation 4"))
+        let field = app.textFields["explorerBookmarkName"]
+        reveal(field, in: app)
+        let name = "Glider " + String(UUID().uuidString.prefix(8))
+        field.tap()
+        field.typeText(String(name))
+        app.buttons["explorerBookmarkSave"].tap()
+        let entry = app.staticTexts[String(name) + " • gen 4"]
+        reveal(entry, in: app)
+        XCTAssertTrue(entry.exists)
+        let restore = app.buttons["explorerBookmarkRestore-" + String(name)]
+        reveal(restore, in: app)
+        restore.tap()
+        for _ in 0..<6 {
+            if stat.isHittable { break }
+            app.swipeDown()
+        }
+        XCTAssertTrue(stat.label.contains("Generation 0"))
+        XCTAssertTrue(stat.label.contains("Population 5"))
+        app.buttons["Done"].tap()
+        app.terminate()
+        app.launch()
+        app.buttons["openExplorer"].tap()
+        reveal(app.staticTexts[String(name) + " • gen 4"], in: app)
+        XCTAssertTrue(app.staticTexts[String(name) + " • gen 4"].exists)
     }
 
     @MainActor func testCheckpoint() {
