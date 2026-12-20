@@ -9,7 +9,7 @@ o = p["objects"]
 
 
 def k(i):
-    return "B%023d" % i
+    return "C%023d" % i
 
 
 def obj(i, isa, **kw):
@@ -80,5 +80,5 @@ obj(
 )
 o[proj["mainGroup"]]["children"].append(k(9))
 o[proj["productRefGroup"]]["children"].append(k(2))
-proj["attributes"]["TargetAttributes"] = {k(1): {"TestTargetID": app}}
+proj["attributes"].setdefault("TargetAttributes", {})[k(1)] = {"TestTargetID": app}
 open(f, "w").write(json.dumps(p))

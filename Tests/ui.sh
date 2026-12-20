@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 echo "Test workspace $work"
 (cd engine && cargo build --release --locked --target aarch64-apple-ios-sim)
-cp -R App LICENSE TesseraGrid.xcodeproj "$work/"
+cp -R App Watch LICENSE TesseraGrid.xcodeproj "$work/"
 cp Tests/GridUITests.swift "$work/"
 ln -s "$PWD/engine" "$work/engine"
 (cd "$work" && python3 "$OLDPWD/Tests/make_ui_project.py" &&
