@@ -1,0 +1,35 @@
+name: Apple build and engine checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust simulator target
+        run: rustup target add aarch64-apple-ios-sim
+      - name: Engine and Swift bridge regression
+        run: bash Tests/check.sh
+      - name: Build Rust engine for iOS simulator
+        working-directory: engine
+        run: cargo build --locked --release --target aarch64-apple-ios-sim
+      - name: Build unsigned iPhone and iPad application
+        run: |
+          xcodebuild -project TesseraGrid.xcodeproj -scheme TesseraGrid \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/TesseraGridDerivedData" \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Verify built application
+        run: test -d "$RUNNER_TEMP/TesseraGridDerivedData/Build/Products/Debug-iphonesimulator/TesseraGrid.app"
