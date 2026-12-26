@@ -1,7 +1,7 @@
 # TesseraGrid Lab for Apple Platforms
 
 <!-- hbu-portfolio-badges -->
-[![License](https://img.shields.io/github/license/James-HoneyBadger/Tessera_Grid_Apple)](https://github.com/James-HoneyBadger/Tessera_Grid_Apple/blob/main/LICENSE)
+[![Apple build](https://github.com/James-HoneyBadger/Tessera_Grid_Apple/actions/workflows/apple-build.yml/badge.svg?branch=main)](https://github.com/James-HoneyBadger/Tessera_Grid_Apple/actions/workflows/apple-build.yml) [![License](https://img.shields.io/github/license/James-HoneyBadger/Tessera_Grid_Apple)](https://github.com/James-HoneyBadger/Tessera_Grid_Apple/blob/main/LICENSE)
 <!-- /hbu-portfolio-badges -->
 
 [![Download on the App Store](docs/assets/app-store.svg)](https://apps.apple.com/us/app/tesseragrid-lab/id6846962721)
