@@ -1,5 +1,9 @@
 # TesseraGrid Lab for Apple Platforms
 
+<!-- hbu-portfolio-badges -->
+[![License](https://img.shields.io/github/license/James-HoneyBadger/Tessera_Grid_Apple)](https://github.com/James-HoneyBadger/Tessera_Grid_Apple/blob/main/LICENSE)
+<!-- /hbu-portfolio-badges -->
+
 [![Download on the App Store](docs/assets/app-store.svg)](https://apps.apple.com/us/app/tesseragrid-lab/id6846962721)
 
 TesseraGrid Lab is a cellular automata simulator for **iPhone and iPad**. Start with a glider, draw your own pattern, or change the rules and watch the grid evolve one generation at a time.
